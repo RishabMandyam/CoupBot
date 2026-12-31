@@ -8,3 +8,6 @@ __pycache__/
 .DS_Store
 # Training runs are large and reproducible; the finished bot lives in models/.
 runs/
+# Photos of your own cards stay on your computer.
+my-cards/*
+!my-cards/README.md
