@@ -2,7 +2,9 @@
 // a log of events. Events are played one at a time: cards and coins travel, then the
 // table shows the result. Buttons appear once everything has been seen.
 
-import { button, byTurn, card, chip, coins, h, icon, narrator, PACE_LABELS, ROLES } from "./ui.js";
+import { burst, calm, confetti, explode, flash, fly, shake, shatter, slash, smoke } from "./fx.js";
+import { play as sound, setSound, soundOn } from "./sound.js";
+import { button, byTurn, card, chip, coins, face, h, icon, looks, narrator, PACE_LABELS, ROLES } from "./ui.js";
 
 // In a fixed order, so every action keeps its place from turn to turn.
 const TURN_ACTIONS = [
@@ -15,7 +17,10 @@ const TURN_ACTIONS = [
   { verb: "coup", name: "Coup", effect: "Pay 7 coins", icon: "swords" },
 ];
 const COST = { assassinate: 3, coup: 7 };
-const calm = window.matchMedia("(prefers-reduced-motion: reduce)");
+const TINTS = [["#b0186f", "#e0559e", "#ffcf3f"], ["#403f4d", "#8c8aa0", "#c4122f"], ["#1d4d8a", "#8fd3ee", "#ffcf3f"], ["#d8c81f", "#f4ea7a", "#33202b"], ["#d3222a", "#ff6a5c", "#fbdcc4"]];
+const GOLD = ["#ffc93c", "#fff4d9", "#c47f17"];
+// What people say out loud when they make a move.
+const SAYS = { income: "Income.", foreign_aid: "Foreign aid!", tax: "I'm the Duke!", steal: "I'm the Captain!", exchange: "I'm the Ambassador!", assassinate: "Assassin, strike!", coup: "COUP!" };
 const fx = document.getElementById("fx");
 
 let view = null; // the latest picture from the server
@@ -29,6 +34,7 @@ let choosing = null; // a targeted action waiting for its victim
 let answered = -1; // the question we already replied to
 let logOpen = true;
 let tools = null; // { send, leave, review } from app.js
+let faces = []; // which courtier sits where
 let parts = null; // the page sections, kept between updates
 
 const wait = (ms) => new Promise((done) => setTimeout(done, ms));
@@ -43,11 +49,12 @@ export function openTable(root, given) {
   parts = {
     root: make("div", "game"), bar: make("header", "bar"), rivals: make("div", "rivals"), centre: make("div", "centre"),
     speech: make("div", "speech", { "aria-live": "polite" }), me: make("div", "mine"), prompt: make("div", "prompt"),
-    log: h("ol", { class: "turns" }), keys: {},
+    log: h("ol", { class: "turns" }), board: null, seats: [],
   };
+  parts.board = h("div", { class: "board" }, h("div", { class: "torches" }), h("div", { class: "felt" }), parts.rivals, parts.centre, parts.speech);
   parts.root.append(
     parts.bar,
-    h("div", { class: "board" }, h("div", { class: "felt" }), parts.rivals, parts.centre, parts.speech),
+    parts.board,
     h("section", { class: "me", "aria-label": "Your side" }, parts.me, parts.prompt),
     h("details", { class: "log", open: logOpen, ontoggle: (e) => (logOpen = e.target.open) }, h("summary", {}, "Chronicle"), parts.log));
   root.replaceChildren(parts.root);
@@ -60,6 +67,9 @@ export function receive(next) {
     // Joining or reloading mid-game: show the present, do not replay the past.
     const joining = game === 0 && next.log.length > 1;
     game = next.game;
+    faces = looks(next.players);
+    view = next;
+    buildSeats();
     seen = joining || next.phase === "over" ? next.log.length : 0;
     queue = [];
     answered = -1;
@@ -101,6 +111,7 @@ async function pump() {
   if (mine !== game) return pump();
   shown = settle(view);
   render();
+  if (view.prompt && answered !== view.window) sound("turn");
 }
 
 // --- What the table looks like ----------------------------------------------------
@@ -117,7 +128,7 @@ function settle(v) {
     deck: v.deck,
     claim: live ? { p: v.turn, verb: q.verb, role: q.role, target: q.target, proven } : null,
     counter: live && q.blocker != null ? { p: q.blocker, role: q.blockRole } : null,
-    stamp: null, turn: v.turn ?? null, count: v.log.length, pot: null,
+    stamp: null, bubble: null, moods: {}, turn: v.phase === "over" ? v.winner : v.turn, count: v.log.length,
   };
 }
 
@@ -127,52 +138,44 @@ function opening(v) {
   const n = v.players.length;
   return {
     players: v.players.map((_, p) => ({ coins: n === 2 && p === first ? 1 : 2, held: 0, lost: 0 })),
-    hand: [], dealt: v.you == null ? [] : v.players[v.you].hand, discard: [], deck: 15, claim: null, counter: null, stamp: null, turn: first, count: 0,
+    hand: [], dealt: v.you == null ? [] : v.players[v.you].hand, discard: [], deck: 15, claim: null, counter: null, stamp: null, bubble: null, moods: {}, turn: null, count: 0,
   };
 }
 
 // --- Movement ------------------------------------------------------------------
 const at = (selector) => parts.root.querySelector(selector)?.getBoundingClientRect();
 const seat = (p) => `[data-seat="${p}"]`;
-const purse = (p) => (p == null ? "#treasury svg" : `${seat(p)} .coins svg`);
+const purse = (p) => (p == null ? "#treasury .money" : `${seat(p)} .coins .money`);
 
-/** Move something across the table. `flip` is what it turns into on the way. */
-async function fly(node, from, to, ms, { flip = null, lift = 30, delay = 0, spin = 0, end = 1 } = {}) {
-  if (!from || !to || ms < 60) return;
-  const scale = to.width / from.width;
-  const dx = to.left - from.left;
-  const dy = to.top - from.top;
-  const body = h("div", { class: "flier" }, h("div", { class: "side" }, node), flip && h("div", { class: "side reverse" }, flip));
-  const box = h("div", { class: "flight", style: `left:${from.left}px;top:${from.top}px;--w:${from.width}px;width:${from.width}px;height:${from.height}px` }, body);
-  fx.append(box);
-  const timing = { duration: ms, delay, easing: "cubic-bezier(.45,.05,.25,1)", fill: "both" };
-  if (flip) body.animate([{ transform: "rotateY(0)" }, { transform: "rotateY(180deg)" }], timing);
-  box.animate([
-    { transform: "translate(0,0) scale(1)", opacity: 1 },
-    { transform: `translate(${dx * 0.5}px,${dy * 0.5 - lift}px) scale(${(1 + scale) * 0.54}) rotate(${spin / 2}deg)`, opacity: 1 },
-    { transform: `translate(${dx}px,${dy}px) scale(${scale}) rotate(${spin}deg)`, opacity: end },
-  ], timing);
-  await wait(ms + delay);
-  box.remove();
-}
+const throwCard = (...args) => fly(fx, ...args);
 
 function payment(from, to, amount, ms) {
   const [a, b] = [at(purse(from)), at(purse(to))];
   const n = Math.min(amount, 7);
-  const each = ms * 0.7;
   return Promise.all(Array.from({ length: n }, (_, i) =>
-    fly(h("span", { class: "token" }, icon("coin")), a, b, each, { lift: 26 + i * 5, delay: (i * ms * 0.3) / n })));
+    throwCard(h("span", { class: "money" }), a, b, ms * 0.7, { lift: 44 + i * 8, delay: (i * ms * 0.3) / n })));
 }
 
 const slot = (p) => {
   const cards = parts.root.querySelectorAll(`${seat(p)} .hand .card:not(.gone)`);
   return cards[cards.length - 1]?.getBoundingClientRect() ?? at(`${seat(p)} .hand`);
 };
-const claimed = (c) => (c.role != null ? card(c.role) : token(c.verb));
+const claimed = (c) => (c.hidden ? card(null, { label: "Challenged" }) : c.role != null ? card(c.role) : token(c.verb));
 
 function token(verb) {
   const spec = TURN_ACTIONS.find((x) => x.verb === verb);
   return h("div", { class: "card plain", title: spec.name }, icon(verb === "coup" ? "swords" : "coin"), h("span", { class: "label" }, spec.name));
+}
+
+/** Two courtiers glare at each other across the screen while everyone holds their breath. */
+async function faceOff(e, ms) {
+  const table = parts.root.querySelector(".felt").getBoundingClientRect();
+  const half = (p, side, mood) => h("div", { class: `half ${side}` }, face(faces[p], mood), h("b", {}, view.you === p ? "You" : view.players[p].name));
+  const el = h("div", { class: "faceoff", style: `left:${table.left}px;width:${table.width}px;top:${table.top + table.height * 0.3}px;--time:${ms}ms` },
+    half(e.p, "left", "talk"), half(e.against, "right", "shock"), h("strong", {}, "Liar!"));
+  fx.append(el);
+  await wait(ms);
+  el.remove();
 }
 
 /** Play one event: change `shown` step by step and animate the difference. */
@@ -180,90 +183,147 @@ async function play(e, ms, still) {
   const s = shown;
   const p = s.players[e.p];
   const move = still ? 0 : ms; // reduced motion keeps the pauses but not the travel
+  const loud = !still && !document.hidden;
   const rest = async (part) => { render(); await wait(ms * part); };
+  const cry = (name) => loud && sound(name);
   if (e.t !== "challenge") s.count += 1; // a challenge enters the log once its answer is known
 
   switch (e.t) {
     case "start": {
       render();
+      cry("deal");
       const n = s.players.length;
       const deals = [];
       for (let i = 0; i < 2 * n; i++) {
         const to = (e.p + i) % n;
-        deals.push(fly(card(null), at("#deck .card"), at(`${seat(to)} .hand .card:nth-child(${1 + Math.floor(i / n)})`), move * 0.3, { delay: (move * 0.6 * i) / (2 * n) }));
+        deals.push(throwCard(card(null), at("#deck .card"), at(`${seat(to)} .hand .card:nth-child(${1 + Math.floor(i / n)})`), move * 0.3, { delay: (move * 0.6 * i) / (2 * n) }));
       }
       await Promise.all(deals);
       s.players.forEach((x) => (x.held = 2));
       s.deck -= 2 * n;
       s.hand = s.dealt;
+      s.turn = e.p;
       return rest(still ? 1 : 0.1);
     }
     case "act": {
-      Object.assign(s, { claim: null, counter: null, stamp: null, turn: e.p });
+      Object.assign(s, { claim: null, counter: null, stamp: null, turn: e.p, bubble: { p: e.p, text: SAYS[e.verb] }, moods: { [e.p]: "talk" } });
       render();
+      cry(e.role == null ? "card" : "claim");
       const from = slot(e.p);
       const claim = { p: e.p, verb: e.verb, role: e.role, target: e.target };
       const cost = COST[e.verb];
       if (cost) { p.coins -= cost; render(); }
-      await Promise.all([fly(claimed(claim), from, at("#claim"), move * 0.5), cost && payment(e.p, null, cost, move * 0.6)]);
+      await Promise.all([throwCard(claimed(claim), from, at("#claim"), move * 0.45), cost && payment(e.p, null, cost, move * 0.55)]);
       s.claim = claim;
-      return rest(still ? 1 : 0.4);
+      if (loud) burst(at("#claim"), e.role == null ? GOLD : TINTS[e.role], { n: 16, speed: 55, life: 0.4 });
+      await rest(still ? 1 : 0.45);
+      s.moods = {};
+      return render();
     }
     case "block": {
       const from = slot(e.p);
-      s.stamp = null;
+      Object.assign(s, { stamp: null, bubble: { p: e.p, text: `I'm the ${ROLES[e.role]}!` }, moods: { [e.p]: "talk" } });
+      s.counter = { p: e.p, role: e.role, coming: !still }; // makes room for the second card
       render();
-      await fly(card(e.role), from, at("#counter"), move * 0.5);
+      await throwCard(card(e.role), from, at("#counter"), move * 0.4);
       s.counter = { p: e.p, role: e.role };
-      return rest(still ? 1 : 0.5);
+      cry("block");
+      if (loud) {
+        burst(at("#counter"), TINTS[e.role], { n: 22, speed: 70, life: 0.45 });
+        shake(parts.root.querySelector("#claim"), 2, 260);
+      }
+      await rest(still ? 1 : 0.55);
+      s.moods = {};
+      return render();
     }
     case "challenge": {
       const where = s.counter ? "counter" : "claim";
-      s.stamp = { where, text: "Challenge!", kind: "call" };
-      await rest(0.33);
+      const card_ = s.counter ?? s.claim;
+      Object.assign(s, { bubble: null, moods: { [e.p]: "talk", [e.against]: "shock" }, stamp: { where, text: "Liar?", kind: "call" } });
+      card_.hidden = true; // turned face down until we know
+      render();
+      cry("challenge");
+      if (loud) {
+        await faceOff(e, ms * 0.4);
+        shake(parts.root.querySelector("#" + where), 1.5, ms * 0.13);
+        await wait(ms * 0.13);
+      } else await wait(ms * 0.45);
       s.count += 1;
-      s.stamp = { where, text: e.honest ? "It was real" : "Bluff!", kind: e.honest ? "true" : "false" };
-      await rest(0.33);
+      s.stamp = { where, text: e.honest ? "True!" : "Bluff!", kind: e.honest ? "true" : "false" };
+      s.moods = e.honest ? { [e.p]: "shock", [e.against]: "talk" } : { [e.against]: "shock" };
+      s.bubble = { p: e.against, text: e.honest ? "Told you so." : "Curses!" };
+      if (e.honest) card_.hidden = false;
+      render();
+      cry(e.honest ? "honest" : "bluff");
+      if (loud) {
+        burst(at("#" + where), e.honest ? ["#57c26b", "#a6e8b0", "#fff4d9"] : ["#e0393e", "#ff9b80", "#fff4d9"], { n: 34, speed: 100, life: 0.6 });
+        shake(parts.board, e.honest ? 1 : 2, 260);
+      }
+      await wait(ms * (still ? 0.55 : 0.25));
+      s.stamp = null;
       if (e.honest) {
         // The shown card goes into the deck and a new one comes out.
-        s.stamp = null;
         render();
-        const from = at("#" + where);
-        await fly(card(e.role), from, at("#deck .card"), move * 0.16, { flip: card(null) });
-        await fly(card(null), at("#deck .card"), slot(e.against), move * 0.16);
-        if (where === "claim") s.claim.proven = true;
-        else s.counter.proven = true;
+        const from = at(`#${where} .card`);
+        await throwCard(card(e.role), from, at("#deck .card"), move * 0.12, { flip: card(null) });
+        await throwCard(card(null), at("#deck .card"), slot(e.against), move * 0.1);
+        card_.proven = true;
       } else {
-        await wait(ms * 0.3);
+        if (loud) shatter(at(`#${where} .card`), ["#1d2f66", "#2c4590", "#ffc93c", "#fff4d9", "#7c1530"]);
         if (where === "counter") s.counter = null;
-        else s.claim.fallen = true;
-        s.stamp = null;
+        else Object.assign(s.claim, { fallen: true, hidden: false });
+        render();
+        await wait(move * 0.2);
       }
+      s.moods = {};
+      s.bubble = null;
       return render();
     }
     case "refund":
     case "gain":
+      if (e.source != null) { s.moods = { [e.source]: "shock" }; render(); }
       await payment(e.t === "gain" ? e.source : null, e.p, e.amount, move * 0.75);
       if (e.source != null) s.players[e.source].coins -= e.amount;
       p.coins += e.amount;
+      s.moods = {};
+      cry("coin");
+      if (loud) burst(at(purse(e.p)), GOLD, { n: 12, speed: 45, life: 0.45, size: 2 });
       return rest(still ? 1 : 0.25);
     case "blocked":
       s.stamp = { where: "claim", text: "Blocked", kind: "false" };
+      cry("block");
       return rest(1);
     case "lose": {
       const mine = view.you === e.p;
       const spot = mine ? s.hand.indexOf(e.role) : -1;
       const from = spot >= 0 ? at(`${seat(e.p)} .hand .card:nth-child(${spot + 1})`) : slot(e.p);
+      const hit = s.claim && !s.claim.fallen && s.claim.target === e.p && !s.counter?.proven ? s.claim.verb : null;
+      s.moods = { [e.p]: "shock" };
+      s.bubble = null;
+      render();
+      if (loud) {
+        if (hit === "assassinate") { cry("slash"); slash(from); flash("#e0393e", 0.25); }
+        else if (hit === "coup") { cry("boom"); explode(from); flash("#fff4d9"); shake(parts.root, 3, 420); }
+        else cry("lose");
+        shake(parts.root.querySelector(`${seat(e.p)} .hand`), 1.5, 240);
+        await wait(ms * 0.22);
+      }
       if (spot >= 0) s.hand = s.hand.filter((_, i) => i !== spot);
       p.held -= 1;
       p.lost += 1;
       render();
-      await fly(mine ? card(e.role) : card(null), from, at("#discard .next"), move * 0.6, { flip: mine ? null : card(e.role), lift: 60 });
+      await throwCard(mine ? card(e.role) : card(null), from, at("#discard .next"), move * 0.42, { flip: mine ? null : card(e.role), lift: 70 });
       s.discard = [...s.discard, { role: e.role, p: e.p }];
-      return rest(still ? 1 : 0.4);
+      render();
+      if (loud) smoke(at("#discard .card:nth-last-child(2)"));
+      await wait(ms * (still ? 1 : 0.34));
+      s.moods = {};
+      return render();
     }
     case "out":
       p.coins = 0;
+      cry("out");
+      if (loud) smoke(at(`${seat(e.p)} .face`));
       return rest(1);
     case "draw":
     case "exchanged": {
@@ -272,33 +332,70 @@ async function play(e, ms, still) {
       const [from, to] = out ? [deck, hand] : [hand, deck];
       if (out) s.deck -= 2;
       render();
-      await Promise.all([0, 0.18].map((late) => fly(card(null), from, to, move * 0.65, { delay: move * late })));
+      cry("card");
+      await Promise.all([0, 0.18].map((late) => throwCard(card(null), from, to, move * 0.6, { delay: move * late })));
       if (!out) s.deck += 2;
-      return rest(still ? 1 : 0.15);
+      return rest(still ? 1 : 0.2);
     }
-    case "win":
-      Object.assign(s, { claim: null, counter: null, stamp: null, turn: e.p });
-      return rest(1);
+    case "win": {
+      Object.assign(s, { claim: null, counter: null, stamp: null, turn: e.p, bubble: null, moods: { [e.p]: "talk" } });
+      const glory = view.you == null || view.you === e.p;
+      cry(glory ? "win" : "defeat");
+      render();
+      if (loud) {
+        if (glory) confetti();
+        const table = parts.root.querySelector(".felt").getBoundingClientRect();
+        const banner = h("div", { class: "fanfare", style: `left:${table.left}px;width:${table.width}px;top:${table.top + table.height * 0.34}px` },
+          icon("role-0"), h("strong", {}, view.you === e.p ? "Victory!" : `${view.players[e.p].name} wins`));
+        fx.append(banner);
+      }
+      return wait(ms);
+    }
   }
 }
 
 // --- Drawing ----------------------------------------------------------------------
-/** Rebuild a section only if something in it changed, so buttons never move under a click. */
-function section(name, key, build) {
+/** Rebuild an element only if what it shows has changed, so nothing moves under a click. */
+const drawn = new WeakMap();
+function fill(el, key, build) {
   const now = JSON.stringify(key);
-  if (parts.keys[name] === now) return false;
-  parts.keys[name] = now;
-  parts[name].replaceChildren(...[build()].flat(Infinity).filter(Boolean));
+  if (drawn.get(el) === now) return false;
+  drawn.set(el, now);
+  el.replaceChildren(...[build()].flat(Infinity).filter((x) => x || x === 0));
   return true;
+}
+const section = (name, key, build) => fill(parts[name], key, build);
+
+/** The seats stay in place for a whole game, so faces can blink and bubbles can pop. */
+function buildSeats() {
+  const n = view.players.length;
+  const make = (p) => {
+    const el = { root: h("div", { class: "rival", "data-seat": p }), face: face(faces[p]), pointer: h("div", { class: "pointer" }, icon("arrow")) };
+    for (const part of ["bubble", "hand", "plate", "pick"]) el[part] = h("div", { class: part });
+    el.root.append(el.pointer, el.face, el.bubble, el.plate, el.hand, el.pick);
+    return el;
+  };
+  parts.seats = view.players.map((_, p) => make(p));
+  const order = Array.from({ length: n }, (_, k) => ((view.you ?? 0) + k) % n).filter((p) => p !== view.you);
+  parts.rivals.className = `rivals n${order.length}`;
+  parts.rivals.replaceChildren(...order.map((p) => parts.seats[p].root));
+  parts.me.replaceChildren();
+  if (view.you == null) return;
+  const mine = parts.seats[view.you];
+  mine.root.className = "seat";
+  const side = h("div", { class: "portrait" });
+  side.append(mine.pointer, mine.face, mine.bubble, mine.plate);
+  mine.root.replaceChildren(side, mine.hand);
+  parts.me.append(mine.root);
 }
 
 function render() {
-  if (!parts || !view || !shown) return;
+  if (!parts || !view || !shown || !parts.seats.length) return;
   const idle = !busy && !queue.length;
   const say = narrator(view);
   document.title = idle && view.prompt && answered !== view.window ? "Your move · CoupBot" : "CoupBot";
   drawBar(idle);
-  drawRivals(idle, say);
+  drawRivals(idle);
   drawCentre(say);
   drawSpeech(idle, say);
   drawMe(idle);
@@ -307,57 +404,64 @@ function render() {
 }
 
 function drawBar() {
-  section("bar", [view.canAdvise, view.advice, view.speed, view.host], () => [
+  section("bar", [view.canAdvise, view.advice, view.speed, view.host, soundOn()], () => [
     h("h1", {}, "CoupBot"),
     view.canAdvise && button("Advice", () => tools.send({ type: "advice", on: !view.advice }), "plain", { "aria-pressed": String(view.advice), title: "Show how often the bot would make each move in your place" }),
     view.host && h("label", { class: "speed" }, "Speed", h("select", { onchange: (e) => tools.send({ type: "speed", to: e.target.value }) },
       Object.entries(PACE_LABELS).map(([k, v]) => h("option", { value: k, selected: k === view.speed }, v)))),
+    button(icon(soundOn() ? "sound" : "mute"), () => { setSound(!soundOn()); render(); }, "plain square", { "aria-pressed": String(soundOn()), "aria-label": "Sound", title: soundOn() ? "Sound is on" : "Sound is off" }),
     button("Rules", () => document.getElementById("rules").showModal(), "plain"),
     button("Leave", tools.leave, "plain")]);
 }
 
-function drawRivals(idle, say) {
-  const n = view.players.length;
-  const start = view.you ?? 0;
-  const seats = Array.from({ length: n }, (_, k) => (start + k) % n).filter((p) => p !== view.you);
-  const targets = idle && choosing ? view.prompt?.actions.filter((o) => o.verb === choosing) : null;
+/** The parts every seat has, mine included. */
+function drawSeat(p, idle) {
+  const el = parts.seats[p];
+  const now = shown.players[p];
   const over = view.phase === "over" && idle;
-  const asking = idle && ["challenge", "block", "challenge_block"].includes(view.pending?.phase);
-  const status = (p) => {
-    const player = view.players[p];
-    if (shown.players[p].held === 0 && shown.count > 1) return over && view.winner === p ? "winner" : "out";
-    if (over) return view.winner === p ? "winner" : "";
-    if (idle && view.waiting.includes(p)) return "thinking";
-    const claimant = view.pending?.phase === "challenge_block" ? view.pending.blocker : view.turn;
-    if (asking && p !== claimant && (view.pending.phase !== "block" || view.pending.verb === "foreign_aid")) return "answered";
-    return player.away ? "bot filling in" : player.bot ? "bot" : "";
-  };
-  const data = seats.map((p) => ({ p, ...shown.players[p], status: status(p), hand: over ? view.players[p].hand : null, target: targets?.find((o) => o.target === p)?.id, turn: shown.turn === p, aimed: shown.claim?.target === p }));
-  parts.rivals.className = `rivals n${seats.length}`;
-  section("rivals", data, () => data.map((d) => {
-    const cards = d.hand ? d.hand.map((r) => card(r)) : Array.from({ length: d.held }, () => card(null));
-    const gone = Array.from({ length: Math.max(0, 2 - cards.length) }, () => h("div", { class: "card gone" }));
-    return h(d.target != null ? "button" : "div", {
-      class: `rival ${d.turn ? "turn" : ""} ${d.status === "out" ? "out" : ""} ${d.aimed ? "aimed" : ""} ${d.status === "winner" ? "winner" : ""}`,
-      "data-seat": d.p, onclick: d.target != null && (() => act(d.target)),
-    },
-      h("div", { class: "hand" }, cards, gone),
-      h("div", { class: "plate" }, h("b", {}, view.players[d.p].name), purseOf(d.coins)),
-      h("small", { class: d.status }, d.status || " "));
-  }));
+  const out = now.held === 0 && shown.count > 1;
+  const won = over && view.winner === p;
+  const thinking = idle && !over && p !== view.you && view.waiting.includes(p);
+  const base = p === view.you ? "seat" : "rival";
+  el.root.className = [base, shown.turn === p && !out && "turn", out && !won && "out", shown.claim?.target === p && !shown.claim.fallen && "aimed", won && "won"].filter(Boolean).join(" ");
+  const mood = won ? "talk" : shown.moods[p] ?? (out ? "shock" : "idle");
+  if (!el.face.classList.contains(mood)) el.face.className = `face ${mood}`;
+  const text = shown.bubble?.p === p ? shown.bubble.text : thinking ? "..." : "";
+  el.bubble.className = `bubble ${text ? "" : "empty"} ${text === "..." ? "dots" : ""}`;
+  fill(el.bubble, text, () => (text === "..." ? [h("i"), h("i"), h("i")] : text ? h("span", {}, text) : []));
+  const away = view.players[p].away;
+  fill(el.plate, [now.coins, out, won, away], () => [
+    (won || (out && !won)) && icon(won ? "role-0" : "skull"),
+    h("b", { class: p === view.you ? "you" : "" }, view.players[p].name), away && h("small", {}, "away"), (!out || won || now.coins > 0) && purseOf(now.coins)]);
+  return { el, over, out };
 }
 
-const purseOf = (n) => h("span", { class: "coins", "aria-label": coins(n) }, icon("coin"), h("span", {}, n));
+function drawRivals(idle) {
+  const targets = idle && choosing ? view.prompt?.actions.filter((o) => o.verb === choosing) : null;
+  view.players.forEach((player, p) => {
+    if (p === view.you) return;
+    const { el, over } = drawSeat(p, idle);
+    const hand = over ? player.hand : null;
+    fill(el.hand, [shown.players[p].held, hand], () => {
+      const cards = hand ? hand.map((r) => card(r)) : Array.from({ length: shown.players[p].held }, () => card(null));
+      return [cards, Array.from({ length: Math.max(0, 2 - cards.length) }, () => h("div", { class: "card gone" }))];
+    });
+    const id = targets?.find((o) => o.target === p)?.id;
+    fill(el.pick, id ?? null, () => (id == null ? [] : h("button", { type: "button", "aria-label": `Choose ${player.name}`, onclick: () => act(id) })));
+  });
+}
+
+const purseOf = (n) => h("span", { class: "coins", "aria-label": coins(n) }, h("i", { class: "money" }), h("span", {}, n));
 
 function drawCentre(say) {
   const s = shown;
   const stamp = (where) => s.stamp?.where === where && h("span", { class: "stamp " + s.stamp.kind }, s.stamp.text);
   const spot = (id, c, who) => h("div", { class: "spot", id },
-    c && [h("div", { class: `played ${c.fallen ? "fallen" : ""} ${c.proven ? "proven" : ""}` }, claimed(c), stamp(id)), h("small", {}, who)]);
+    c && [h("div", { class: `played ${c.fallen ? "fallen" : ""} ${c.proven ? "proven" : ""} ${c.coming ? "coming" : ""}` }, claimed(c), stamp(id)), h("small", {}, who)]);
   section("centre", [s.deck, s.discard, s.claim, s.counter, s.stamp], () => [
     h("div", { class: "supply" },
-      h("div", { id: "deck", title: `${s.deck} cards in the deck` }, h("div", { class: "pile" }, card(null, { label: "The deck" })), h("small", {}, `Deck · ${s.deck}`)),
-      h("div", { id: "treasury" }, h("div", { class: "heap" }, Array.from({ length: 5 }, () => icon("coin"))), h("small", {}, "Treasury"))),
+      h("div", { id: "deck", title: `${s.deck} cards in the deck` }, h("div", { class: "pile", style: `--layers:${Math.min(4, Math.ceil(s.deck / 3))}` }, card(null, { label: "The deck" })), h("small", {}, `Deck · ${s.deck}`)),
+      h("div", { id: "treasury" }, h("div", { class: "heap" }, Array.from({ length: 6 }, () => h("i", { class: "money" }))), h("small", {}, "Treasury"))),
     h("div", { class: "spotlight" + (s.counter ? " two" : "") },
       spot("claim", s.claim, s.claim && (s.claim.role == null ? say.Name(s.claim.p) : say.does(s.claim.p, ...(s.claim.proven ? ["had it", "had it"] : ["claim", "claims"])))),
       spot("counter", s.counter, s.counter && (say.does(s.counter.p, ...(s.counter.proven ? ["had it", "had it"] : ["block", "blocks"]))))),
@@ -367,37 +471,38 @@ function drawCentre(say) {
       h("small", {}, s.discard.length ? `Discarded · ${s.discard.length}` : "Discarded"))]);
 }
 
+const line = (words, cls = "") => h("h2", { class: cls }, h("span", {}, words));
+
 function drawSpeech(idle, say) {
   const q = view.pending;
   const others = view.waiting.filter((p) => !say.me(p));
   const over = view.phase === "over" && idle;
-  section("speech", [idle, idle ? [view.window, others, over] : [current, shown.stamp, shown.count]], () => {
-    if (!idle) return h("h2", {}, !current ? "" : shown.stamp?.kind === "call" ? say.dares(current) : say.tell(current));
-    if (over) return h("h2", {}, say.does(view.winner, "win!", "wins!"));
+  section("speech", [idle, idle ? [view.window, others, over] : [current, shown.stamp?.kind === "call"]], () => {
+    if (!idle) return line(!current ? "" : shown.stamp?.kind === "call" ? say.dares(current) : say.tell(current));
+    if (over) return line(say.does(view.winner, "win!", "wins!"));
     const mine = q.actor === view.you;
     const claim = view.log.findLast((e) => e.t === (q.phase === "challenge_block" ? "block" : "act"));
-    const line = {
+    const words = {
       turn: () => (mine ? "Your turn" : [say.Name(q.actor), " is deciding"]),
       lose: () => (mine ? "Choose a card to lose" : [say.Name(q.actor), " must lose a card"]),
       exchange: () => (mine ? `Put ${q.toReturn === 2 ? "two cards" : "one more card"} back` : [say.Name(q.actor), " is choosing cards"]),
     }[q.phase] ?? (() => say.tell(claim));
-    return [h("h2", {}, line()),
+    return [line(words(), mine ? "ready" : ""),
       others.length > 0 && q.phase !== "turn" && h("p", { class: "muted" }, `Waiting for ${say.list(others)}`)];
   });
 }
 
 function drawMe(idle) {
-  if (view.you == null) return section("me", "watching", () => []);
-  const me = shown.players[view.you];
+  if (view.you == null) return;
+  const { el } = drawSeat(view.you, idle);
   const choose = idle && view.prompt && answered !== view.window && ["lose", "exchange"].includes(view.pending?.phase);
   const hand = shown.hand;
   const tip = choose && view.advice ? view.prompt.actions.reduce((x, y) => (y.advice > x.advice ? y : x)).role : null;
-  section("me", [me, hand, choose, tip, view.window * choose, shown.turn === view.you, shown.claim?.target], () => {
+  parts.root.classList.toggle("asked", Boolean(idle && view.prompt && answered !== view.window));
+  el.hand.className = `hand ${hand.length > 2 ? "four" : ""} ${choose ? "choose" : ""}`;
+  fill(el.hand, [hand, choose, tip, view.window * choose], () => {
     const cards = hand.map((r) => card(r, choose ? { onclick: () => act(view.prompt.actions.find((o) => o.role === r).id), cls: r === tip ? "tip" : "" } : {}));
-    const gone = Array.from({ length: Math.max(0, 2 - cards.length) }, () => h("div", { class: "card gone" }));
-    return h("div", { class: `seat ${shown.claim?.target === view.you ? "aimed" : ""}`, "data-seat": view.you },
-      h("div", { class: "hand" + (hand.length > 2 ? " four" : "") }, cards, gone),
-      h("div", { class: "plate" }, h("b", { class: "you" }, view.players[view.you].name), purseOf(me.coins)));
+    return [cards, Array.from({ length: Math.max(0, 2 - cards.length) }, () => h("div", { class: "card gone" }))];
   });
 }
 
@@ -405,7 +510,7 @@ function actionButton({ name: label, effect, role, icon: glyph, truth, advice, f
   return h("button", { class: `action ${favourite ? "favourite" : ""}`, type: "button", disabled, onclick },
     h("span", { class: "emblem", "data-role": role }, icon(role == null ? glyph : "role-" + role)),
     h("span", { class: "what" }, h("b", {}, label), h("span", {}, effect)),
-    truth != null && h("span", { class: "truth " + (truth ? "yes" : "no") }, truth ? "You have it" : "Bluff"),
+    truth != null && h("span", { class: "truth " + (truth ? "yes" : "no"), title: truth ? "You hold this card" : "You do not hold this card" }, truth ? "True" : "Bluff"),
     advice != null && h("span", { class: "advice", "aria-label": `The bot would do this ${Math.round(advice * 100)}% of the time` }, `${Math.round(advice * 100)}%`));
 }
 

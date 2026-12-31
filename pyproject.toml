@@ -11,7 +11,7 @@ dependencies = ["numpy", "fastapi", "uvicorn[standard]"]
 
 [project.optional-dependencies]
 train = ["torch", "numba", "matplotlib"]
-dev = ["pytest", "httpx", "numba"]
+dev = ["pytest", "httpx", "numba", "pillow"]
 
 [tool.setuptools.packages.find]
 include = ["coupbot*"]

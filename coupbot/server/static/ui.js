@@ -2,7 +2,7 @@
 
 export const ROLES = ["Duke", "Assassin", "Captain", "Ambassador", "Contessa"];
 export const PACE_LABELS = { slow: "Slow", normal: "Normal", fast: "Fast" };
-export const own = new Set(); // card pictures the player supplied themselves
+const own = new Map(); // photos of the player's own cards, turned into pixels
 
 export function h(tag, props = {}, ...children) {
   const el = document.createElement(tag);
@@ -24,21 +24,48 @@ export function svg(tag, props = {}, ...children) {
   return el;
 }
 
-export const icon = (id) => svg("svg", { viewBox: "0 0 24 24", "aria-hidden": "true" }, svg("use", { href: "#" + id }));
+export const icon = (id) => svg("svg", { viewBox: "0 0 12 12", "aria-hidden": "true" }, svg("use", { href: "/static/art/icons.svg#" + id }));
 export const button = (label, onclick, cls = "", props = {}) => h("button", { class: "btn " + cls, type: "button", onclick, ...props }, label);
 
 /** A playing card. `role` null means face down. */
 export function card(role, { cls = "", onclick = null, label = null } = {}) {
   const file = role == null ? "back" : ROLES[role].toLowerCase();
-  const mine = own.has(file);
-  const art = mine ? `/cards/${file}` : role == null ? null : `/static/art/${file}.webp`;
   const inside = [
-    h("span", { class: "art", style: art && `background-image:url("${art}")` }),
-    role != null && !mine && [h("span", { class: "medal" }, icon("role-" + role)), h("span", { class: "label" }, ROLES[role])],
+    h("span", { class: "art", style: `background-image:url("${own.get(file) ?? `/static/art/${file}.png`}")` }),
+    role != null && [h("span", { class: "medal" }, icon("role-" + role)), h("span", { class: "label" }, ROLES[role])],
   ];
   const name = label ?? (role == null ? "Hidden card" : ROLES[role]);
-  const props = { class: `card ${role == null ? "back" : "front"} ${mine ? "own" : ""} ${cls}`, "data-role": role, title: name, "aria-label": name };
+  const props = { class: `card ${role == null ? "back" : "front"} ${cls}`, "data-role": role, title: name, "aria-label": name };
   return onclick ? h("button", { ...props, type: "button", onclick }, inside) : h("div", { ...props, role: "img" }, inside);
+}
+
+/** Turn a photo of a real card into a sprite: few pixels, few colours. */
+export async function addOwnCard(name) {
+  const photo = new Image();
+  photo.src = `/cards/${name}`;
+  await photo.decode();
+  const [w, h] = [60, 84];
+  const canvas = Object.assign(document.createElement("canvas"), { width: w, height: h });
+  const pen = canvas.getContext("2d");
+  const scale = Math.max(w / photo.width, h / photo.height);
+  pen.imageSmoothingQuality = "high";
+  pen.filter = "saturate(1.35) contrast(1.15)";
+  pen.drawImage(photo, (w - photo.width * scale) / 2, (h - photo.height * scale) / 2, photo.width * scale, photo.height * scale);
+  const pixels = pen.getImageData(0, 0, w, h);
+  for (let i = 0; i < pixels.data.length; i++) if (i % 4 < 3) pixels.data[i] = Math.round(pixels.data[i] / 36) * 36;
+  pen.putImageData(pixels, 0, 0);
+  own.set(name, canvas.toDataURL());
+}
+
+/** The masked courtier in a seat. `mood` is idle, talk or shock. */
+export const face = (look, mood = "idle") => h("div", { class: `face ${mood}`, style: `--look:${look}` });
+
+/** Who looks like whom: each bot keeps its face, people take the ones left over. */
+export function looks(players) {
+  const bots = ["Orsino", "Lucrezia", "Cesare", "Bianca", "Vesper"];
+  const taken = players.map((p) => (p.bot ? bots.indexOf(p.name) : -1));
+  const free = [5, 0, 1, 2, 3, 4].filter((k) => !taken.includes(k));
+  return taken.map((k) => (k >= 0 ? k : free.shift()));
 }
 
 export const chip = (role) => h("span", { class: "chip", "data-role": role }, icon("role-" + role), ROLES[role]);

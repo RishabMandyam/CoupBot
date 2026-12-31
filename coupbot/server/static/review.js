@@ -1,6 +1,6 @@
 // After the game: every hand, every lie, and where the bot would have played differently.
 
-import { button, byTurn, card, chip, h, icon, narrator, ROLES, svg } from "./ui.js";
+import { button, byTurn, card, chip, face, h, icon, looks, narrator, ROLES, svg } from "./ui.js";
 
 const LINES = ["#338ced", "#e76624", "#00a888", "#d28e05", "#e24d8b", "#0aac23"];
 const percent = (x) => `${Math.round(x * 100)}%`;
@@ -28,15 +28,16 @@ const ordered = (view) => {
 
 function hands(view, say, turns) {
   const { deal, stats } = view.review;
+  const faces = looks(view.players);
   const exit = (p) => turns.findIndex((t) => t.events.some((e) => e.t === "out" && e.p === p));
   return h("div", { class: "dossiers" }, ordered(view).map((p) => {
     const s = stats[p];
     const gone = exit(p);
-    const row = (label, value, note) => h("div", {}, h("dt", {}, label), h("dd", {}, value, note && h("small", {}, note)));
+    const row = (label, value, note) => h("div", {}, h("dt", {}, label), h("dd", {}, value, note && h("small", {}, `(${note})`)));
     return h("article", { class: view.winner === p ? "dossier won" : "dossier" },
       h("div", { class: "hand" }, deal[p].map((role) => card(role))),
       h("div", {},
-        h("h3", {}, say.me(p) ? "You" : view.players[p].name),
+        h("h3", {}, face(faces[p], view.winner === p ? "talk" : "idle"), say.me(p) ? "You" : view.players[p].name),
         h("p", { class: "muted" }, view.winner === p ? "Won the game" : `Out on turn ${gone + 1}`),
         h("dl", {},
           row("Claims", s.claims),

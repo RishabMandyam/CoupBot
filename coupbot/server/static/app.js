@@ -1,7 +1,9 @@
 // The browser side. The server sends a full picture after every change ("view"); this
 // file handles the home page, the lobby and the connection, and hands games to table.js.
 
-import { button, card, h, icon, own, ROLES, toast } from "./ui.js";
+import { reveal } from "./fx.js";
+import { play } from "./sound.js";
+import { addOwnCard, button, card, h, icon, ROLES, toast } from "./ui.js";
 import { closeTable, openTable, receive, retry } from "./table.js";
 import { openReview } from "./review.js";
 
@@ -59,6 +61,7 @@ async function createRoom() {
 function showHome(joinCode = null) {
   document.title = "CoupBot";
   screen = "home";
+  reveal();
   const [field, saveName] = nameField();
   let bots = Number(store.get("bots")) || 1;
 
@@ -98,7 +101,8 @@ function showHome(joinCode = null) {
           h("form", { class: "join-row", onsubmit: (e) => { e.preventDefault(); join(codeInput.value); } }, codeInput, h("button", { class: "btn" }, "Join"))));
 
   app.replaceChildren(h("div", { class: "home" },
-    h("div", {},
+    h("div", { class: "scene", "aria-hidden": "true" }, h("div", { class: "clouds" }), h("div", { class: "castle" }), h("div", { class: "ground" })),
+    h("div", { class: "title" },
       h("h1", {}, "CoupBot"),
       h("p", { class: "intro" }, "Bluff against a bot that taught itself to play Coup by playing itself millions of times."),
       h("div", { class: "fan", "aria-hidden": "true" }, ROLES.map((_, r) => card(r)))),
@@ -133,6 +137,7 @@ function show(next) {
   view = next;
   if (view.phase === "lobby") {
     if (screen === "table") closeTable();
+    if (screen !== "lobby") reveal();
     screen = "lobby";
     return showLobby();
   }
@@ -140,6 +145,7 @@ function show(next) {
   if (screen === "review" && before?.game === view.game && view.phase === "over") return;
   if (screen !== "table") {
     screen = "table";
+    reveal();
     openTable(app, { send, leave, review });
   }
   receive(view);
@@ -148,6 +154,7 @@ function show(next) {
 function review() {
   closeTable();
   screen = "review";
+  reveal();
   document.title = "How it played out · CoupBot";
   openReview(app, view, {
     back: () => { screen = ""; show(view); },
@@ -217,5 +224,6 @@ function route() {
 document.getElementById("rules-roles").append(...ROLES.map((role, r) =>
   h("tr", {}, h("td", { "data-role": r }, icon("role-" + r), role), h("td", {}, RULES[r][0]), h("td", {}, RULES[r][1]))));
 window.addEventListener("popstate", route);
+document.addEventListener("click", (e) => e.target.closest("button") && play("click"));
 fetch("/api/share").then((r) => r.json()).then((r) => { shareOrigin = r.origin; if (view?.phase === "lobby") showLobby(); }).catch(() => {});
-fetch("/api/cards").then((r) => r.json()).then((names) => names.forEach((n) => own.add(n))).catch(() => {}).finally(route);
+fetch("/api/cards").then((r) => r.json()).then((names) => Promise.all(names.map(addOwnCard))).catch(() => {}).finally(route);
