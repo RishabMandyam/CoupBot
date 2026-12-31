@@ -66,6 +66,18 @@ Naive self-play has a famous failure. Think of rock-paper-scissors: you learn ro
 
 The fix is a small bonus for **entropy**, a measure of how spread out the probabilities are. The policy is rewarded for being unpredictable as well as for winning, which pulls it out of the cycle and towards the balanced mixture. The bonus starts large and shrinks (`--entropy START END`), so the bot first explores and then commits.
 
+**How big should the bonus be?** It has to be weighed against what a decision is worth. At a six-player table one decision moves your chances of winning less than it does head to head, so the same bonus buys far more randomness. Two short test runs made this plain. The one with the larger bonus won most of its two-, three- and four-player games against the other, yet only 0.1% at six players, where it threw cards away on random challenges. So `Trainer.learn` shrinks the bonus as the table grows.
+
+**When should it stop?** The obvious plan is to shrink the bonus to almost nothing, so that the finished bot plays its best moves cleanly. That plan has a cost. Here the same bot trained on for 30 million two-player decisions with three different bonuses, and then each version was attacked by an exploiter (section 10) for 20 million:
+
+| Bonus | Wins against *honest* | Exploiter wins |
+|---|---|---|
+| 0.005 | **84.7%** | 69.2% |
+| 0.02 | 82.0% | **57.9%** |
+| 0.05 | 78.6% | 62.3% |
+
+The smallest bonus looks best against simple opponents and is the easiest to exploit: it has settled into habits. The largest wastes moves on noise. The middle one gives up a little against weak players and is much harder to beat. Each row is a single run, so trust the pattern more than the decimals.
+
 For years people believed ordinary methods like PPO could not handle bluffing games and that you needed specialised algorithms such as counterfactual regret minimisation, which powers the superhuman poker bots. [Rudolph et al.](https://arxiv.org/abs/2502.08938) ran thousands of comparisons and found that well-tuned policy gradient methods do as well or better. That result is why this project uses PPO.
 
 ## 8. Not everyone plays like you
@@ -79,7 +91,17 @@ Two changes addressed this:
 
 Together these let the bot start from a balanced strategy and adjust once it learns who it is dealing with.
 
-## 9. How good is it, really?
+## 9. Three lessons from training this bot
+
+The code above looks tidy. Getting there was not. These are the mistakes that taught the most, and each is common in RL projects.
+
+**The bot found a truce.** After one long run, copies of the bot played three-player games by swapping cards with the deck, every turn, until the 200-turn limit. That was all 2,500 games in the sample. It was not a bug in the learning: at a table of three, whoever strikes first weakens a rival and themselves, and the third player profits. Doing nothing was the clever answer to the question we had asked. The fix was to change the question, with a tiny cost for every turn taken (`--turn-cost`). RL optimises the reward you wrote, not the one you meant.
+
+**Fair is not always balanced.** Table sizes were drawn evenly, so each size got the same number of *games*. But long games contain far more decisions, and learning happens per decision. Two-player games ended up with 1.2% of the practice, and it showed. Now each table keeps its size, so each size gets the same number of decisions.
+
+**Good numbers, broken bot.** The training code and the web server briefly disagreed about how to describe a game to the network, because old compiled code was still in use. Every win rate looked healthy, since training and evaluation shared the same mistake. In a browser the bot would have played nonsense. What gave it away was a small contradiction: the same bot behaved differently when run in two ways. `tests/test_vecenv.py` now checks that both see identical numbers. When two measurements disagree, stop and find out why.
+
+## 10. How good is it, really?
 
 This is the question to be most careful about, because the obvious test is useless: against itself, the bot always wins exactly its fair share.
 
@@ -88,7 +110,7 @@ This is the question to be most careful about, because the obvious test is usele
 **An exploiter** is the serious test. Freeze the bot, then train a brand-new network whose only goal is to beat it. The exploiter gets unlimited practice against an opponent that never adapts. If it can only manage slightly over 50%, the bot has no weakness that this much training can find. That is evidence rather than proof: a better exploiter could always turn up something new.
 
 ```bash
-python -m coupbot.train --name exploiter --against models/coupbot.npz --players 2 2 --minutes 5 --crowd 0
+python -m coupbot.train --name exploiter --against models/coupbot.npz --players 2 2 --millions 60
 ```
 
 The results are in the [README](../README.md#how-strong-is-it).
