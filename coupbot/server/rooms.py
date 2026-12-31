@@ -17,8 +17,8 @@ KIND_VERBS = ("income", "foreign_aid", "tax", "exchange", "steal", "assassinate"
 # animates for this long and the bots wait for it, so the table never runs ahead
 # of what people have seen.
 SHOW = {
-    "start": 1400, "act": 1000, "block": 1000, "challenge": 2300, "refund": 600, "blocked": 900,
-    "lose": 1200, "out": 500, "gain": 700, "draw": 700, "exchanged": 700, "win": 800,
+    "start": 1700, "act": 1100, "block": 1100, "challenge": 3000, "refund": 700, "blocked": 1000,
+    "lose": 1500, "out": 800, "gain": 800, "draw": 800, "exchanged": 800, "win": 1800,
 }
 SPEEDS = {"slow": 1.7, "normal": 1.0, "fast": 0.45}
 # Unambiguous letters only, since codes get read out loud.
@@ -213,7 +213,7 @@ class Room:
 
     def _remember(self, a, bluff):
         """Keep this decision for the review: how likely was it, and what was best?"""
-        s, p, n = self.state, self.actor, len(self.table)
+        s, p = self.state, self.actor
         probs = self.policy_probs(p)
         best = int(probs.argmax())
         describe = lambda x: dict(zip(("verb", "target", "role"), (int(v) if isinstance(v, np.integer) else v for v in g.describe(x, p, int(s[g.N])))))
@@ -221,15 +221,26 @@ class Room:
             "at": len(self.log), "turn": int(s[g.TURNS]), "p": p, "bluff": bluff, "hand": self._hands()[p], **describe(a),
             "chance": round(float(probs[a]), 3), "best": {**describe(best), "chance": round(float(probs[best]), 3)},
         })
-        if self.critic is not None:
+
+    def _judge(self):
+        """Everyone's chance of winning, seeing all the cards. Asked between turns.
+
+        The critic only ever learned to judge for the player about to move, so it is
+        asked once per player as if the turn were theirs, and the answers are scaled
+        to add up to one.
+        """
+        n, chances = len(self.table), []
+        for q in range(n):
+            if not g.cards_held(self.state, q):
+                chances.append(0.0)
+                continue
+            view = self.state.copy()
+            view[g.TURN] = view[g.ACTOR] = q
             obs, hidden = np.zeros(OBS_SIZE, np.float32), np.zeros(HIDDEN_SIZE, np.float32)
-            observe(s, p, obs)
-            observe_hidden(s, p, hidden)
-            # The critic judges from the chair of whoever is deciding. Update that
-            # player and let the others share what is left.
-            mine = float(self.critic.win_chance(obs, hidden, n)[0])
-            rest = sum(c for q, c in enumerate(self.chance) if q != p) or 1.0
-            self.chance = [mine if q == p else c * (1 - mine) / rest for q, c in enumerate(self.chance)]
+            observe(view, q, obs)
+            observe_hidden(view, q, hidden)
+            chances.append(0.01 + float(self.critic.win_chance(obs, hidden, n)[0]))
+        return [c / sum(chances) for c in chances]
 
     def apply(self, a):
         """Play one action and describe what everyone at the table saw."""
@@ -269,8 +280,6 @@ class Room:
                 for _ in range(s[g.DEAD + q * 5 + r] - before[g.DEAD + q * 5 + r]):
                     self._note("lose", q, role=r)
             if g.cards_held(before, q) > 0 and g.cards_held(s, q) == 0:
-                self.chance[q] = 0.0
-                self.chance = [c / (sum(self.chance) or 1.0) for c in self.chance]
                 self._note("out", q)
 
         paid = g.KIND_COST[kind] if phase == g.P_TURN else 0
@@ -288,6 +297,9 @@ class Room:
             self.last_winner = self.table[int(s[g.WINNER])]
             self.chance = [float(q == s[g.WINNER]) for q in range(len(self.table))]
             self._note("win", int(s[g.WINNER]))
+        elif s[g.PHASE] == g.P_TURN and self.critic is not None:
+            self.chance = self._judge()
+            self.secrets[-1]["chance"] = [round(c, 3) for c in self.chance]
         s[g.TURNS] = now
         same_question = s[g.PHASE] == phase and s[g.TURNS] == before[g.TURNS] and phase in (
             g.P_CHALLENGE, g.P_BLOCK, g.P_CHALLENGE_BLOCK,
