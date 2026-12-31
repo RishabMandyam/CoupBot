@@ -198,6 +198,7 @@ label { display: grid; gap: 0.3rem; font-weight: 700; }
   position: relative;
   display: grid;
   justify-items: center;
+  align-content: start;
   gap: 0.45rem;
   width: 8.75rem;
   padding: 0.7rem 0.4rem 0.55rem;
@@ -215,7 +216,7 @@ button.rival:hover { background: var(--velvet-lit); }
 .rival .card .label { display: none; } /* too small to read; the emblem and colour say it */
 .rival .card svg { width: 68%; margin: 0; }
 .rival .who { font-weight: 700; line-height: 1.15; text-align: center; overflow-wrap: anywhere; }
-.rival .who small { display: block; font-weight: 500; font-size: 0.9rem; color: var(--rose); }
+.rival .who small { display: block; min-height: 1.15em; font-weight: 500; font-size: 0.9rem; color: var(--rose); }
 .coins { display: inline-flex; align-items: center; gap: 0.3rem; font-weight: 700; font-size: 1.15rem; font-variant-numeric: tabular-nums; color: var(--gold); }
 .coins svg { width: 1.15em; --field: var(--velvet); }
 .coins.bump { animation: bump 0.45s; }
