@@ -125,3 +125,83 @@ def test_people_take_seats_from_bots_and_advice_is_solo_only():
     assert len({m.name for m in room.members}) == 6
     with pytest.raises(RoomError):
         room.join("Seventh")
+
+
+def finished_game(seed, n=4, humans=1, critic=None):
+    """Play a whole game with the untrained policy making every move."""
+    room = Room("TEST", untrained(), seed, critic)
+    people = [room.join(f"P{i}") for i in range(humans)]
+    room.set_bots(n - humans)
+    room.start()
+    views = []
+    while room.phase == "playing":
+        views += [json.dumps(room.view(m)) for m in room.members]
+        room.apply(room.bot_action())
+    return room, people, views
+
+
+def test_the_truth_stays_hidden_until_the_game_is_over():
+    room, people, views = finished_game(3)
+    assert views and not any('"review"' in v or '"bluff"' in v or '"deal"' in v for v in views)
+    assert "review" in room.view(people[0])
+    room.to_lobby()
+    assert "review" not in room.view(people[0])
+
+
+def test_review_matches_what_happened():
+    lies = 0
+    for seed in range(12):
+        room, _, _ = finished_game(seed)
+        review = room.review()
+        assert len(review["bluff"]) == len(review["chance"]) == len(room.log)
+        assert [len(hand) for hand in review["deal"]] == [2] * 4
+        said = {(e["turn"], e["p"], e["role"]): review["bluff"][i] for i, e in enumerate(room.log) if e["t"] in ("act", "block")}
+        for (turn, p, role), bluff in said.items():
+            hand = next(m["hand"] for m in review["moves"] if (m["turn"], m["p"]) == (turn, p) and m["verb"] not in ("pass", "challenge", "give_up"))
+            assert bluff == (None if role is None else role not in hand)
+            lies += bool(bluff)
+        for e in room.log:
+            if e["t"] == "challenge":
+                assert said[e["turn"], e["against"], e["role"]] == (not e["honest"])
+        for p, s in enumerate(review["stats"]):
+            assert s["bluffs"] == sum(bool(b) for b, e in zip(review["bluff"], room.log) if e["p"] == p)
+            assert s["caught"] <= s["bluffs"] <= s["claims"] and s["right"] <= s["challenges"]
+        for m in review["moves"]:
+            assert 0 <= m["chance"] <= m["best"]["chance"] <= 1
+    assert lies > 20
+
+
+def test_win_chances_always_add_up_and_end_with_the_winner():
+    class Fair:
+        def win_chance(self, obs, hidden, n):
+            return np.array([0.4])
+
+    room, _, _ = finished_game(5, critic=Fair())
+    chance = room.review()["chance"]
+    assert all(abs(sum(c) - 1) < 0.01 for c in chance)
+    assert chance[-1] == [float(p == room.state[g.WINNER]) for p in range(4)]
+
+
+def test_drawing_cards_for_an_exchange_is_shown():
+    seen = 0
+    for seed in range(12):
+        room, _, _ = finished_game(seed)
+        kinds = [e["t"] for e in room.log]
+        assert kinds.count("draw") == kinds.count("exchanged")
+        seen += kinds.count("draw")
+    assert seen
+
+
+def test_speed_and_skipping():
+    room = Room("TEST", untrained(), 1)
+    room.join("A")
+    room.set_bots(2)
+    with pytest.raises(RoomError):
+        room.set_speed("warp")
+    room.set_speed("fast")
+    room.start()
+    assert room.view(room.members[0])["pace"] < 1
+    assert not room.view(room.members[0])["canSkip"]
+    while room.phase == "playing" and room.people_left():
+        room.apply(room.bot_action())
+    assert room.phase == "over" or room.view(room.members[0])["canSkip"]

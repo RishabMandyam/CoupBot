@@ -8,11 +8,19 @@ from dataclasses import dataclass, field
 import numpy as np
 
 from .. import engine as g
-from ..features import OBS_SIZE, observe
+from ..features import HIDDEN_SIZE, OBS_SIZE, observe, observe_hidden
 from ..model import sample, trim
 
 BOT_NAMES = ("Orsino", "Lucrezia", "Cesare", "Bianca", "Vesper")
 KIND_VERBS = ("income", "foreign_aid", "tax", "exchange", "steal", "assassinate", "coup")
+# How long each event is shown for, in milliseconds at normal speed. The browser
+# animates for this long and the bots wait for it, so the table never runs ahead
+# of what people have seen.
+SHOW = {
+    "start": 1400, "act": 1000, "block": 1000, "challenge": 2300, "refund": 600, "blocked": 900,
+    "lose": 1200, "out": 500, "gain": 700, "draw": 700, "exchanged": 700, "win": 800,
+}
+SPEEDS = {"slow": 1.7, "normal": 1.0, "fast": 0.45}
 # Unambiguous letters only, since codes get read out loud.
 CODE_LETTERS = "ABCDEFGHJKMNPQRSTUVWXYZ"
 
@@ -31,15 +39,21 @@ class Member:
 
 
 class Room:
-    def __init__(self, code, policy, seed=None):
+    def __init__(self, code, policy, seed=None, critic=None):
         self.code = code
         self.policy = policy
+        self.critic = critic  # optional: judges who was ahead, for the review
         self.rng = np.random.default_rng(seed)
         self.members = []  # everyone in the room, in seating order
         self.table = []  # the members dealt into the current game
         self.state = np.zeros(g.STATE_SIZE, dtype=np.int16)
         self.phase = "lobby"  # lobby, playing, over
-        self.log = []
+        self.game = 0  # counts games, so a browser can tell a new one has begun
+        self.log = []  # what everyone at the table saw
+        self.secrets = []  # the truth behind each log entry, revealed after the game
+        self.moves = []  # every decision, with what the bot would have done
+        self.deal = []  # the hands everyone started with
+        self.speed = "normal"
         self.window = 0  # identifies the current question, so late clicks are ignored
         self.replies = {}  # seat -> answer given before their turn to answer
         self.advice = False
@@ -91,6 +105,11 @@ class Room:
             raise RoomError("Advice is only available when you are the only human at the table.")
         self.advice = bool(on)
 
+    def set_speed(self, speed):
+        if speed not in SPEEDS:
+            raise RoomError("That speed does not exist.")
+        self.speed = speed
+
     def _check_advice(self):
         if len(self.humans) > 1:
             self.advice = False
@@ -107,6 +126,10 @@ class Room:
         g.seed(int(self.rng.integers(2**31)))
         g.new_game(self.state, n, first)
         self.phase, self.log, self.replies = "playing", [], {}
+        self.secrets, self.moves = [], []
+        self.deal = self._hands()
+        self.chance = [1 / n] * n
+        self.game += 1
         self.window += 1
         self._note("start", first)
 
@@ -175,23 +198,60 @@ class Room:
             return True
         return False
 
-    def _note(self, kind, seat, **details):
-        self.log.append({"t": kind, "p": int(seat), **details})
+    def people_left(self):
+        """Is any human still holding cards?"""
+        return any(not self.controlled_by_bot(p) and g.cards_held(self.state, p) for p in range(len(self.table)))
+
+    def _hands(self):
+        hand = lambda p: self.state[g.HAND + p * 5 : g.HAND + p * 5 + 5]
+        return [[r for r in range(5) for _ in range(hand(p)[r])] for p in range(len(self.table))]
+
+    def _note(self, kind, seat, bluff=None, **details):
+        """Record something the table saw and, separately, whether it was a lie."""
+        self.log.append({"t": kind, "p": int(seat), "ms": SHOW[kind], "turn": int(self.state[g.TURNS]), **details})
+        self.secrets.append({"bluff": bluff, "chance": [round(c, 3) for c in self.chance]})
+
+    def _remember(self, a, bluff):
+        """Keep this decision for the review: how likely was it, and what was best?"""
+        s, p, n = self.state, self.actor, len(self.table)
+        probs = self.policy_probs(p)
+        best = int(probs.argmax())
+        describe = lambda x: dict(zip(("verb", "target", "role"), (int(v) if isinstance(v, np.integer) else v for v in g.describe(x, p, int(s[g.N])))))
+        self.moves.append({
+            "at": len(self.log), "turn": int(s[g.TURNS]), "p": p, "bluff": bluff, "hand": self._hands()[p], **describe(a),
+            "chance": round(float(probs[a]), 3), "best": {**describe(best), "chance": round(float(probs[best]), 3)},
+        })
+        if self.critic is not None:
+            obs, hidden = np.zeros(OBS_SIZE, np.float32), np.zeros(HIDDEN_SIZE, np.float32)
+            observe(s, p, obs)
+            observe_hidden(s, p, hidden)
+            # The critic judges from the chair of whoever is deciding. Update that
+            # player and let the others share what is left.
+            mine = float(self.critic.win_chance(obs, hidden, n)[0])
+            rest = sum(c for q, c in enumerate(self.chance) if q != p) or 1.0
+            self.chance = [mine if q == p else c * (1 - mine) / rest for q, c in enumerate(self.chance)]
 
     def apply(self, a):
         """Play one action and describe what everyone at the table saw."""
         s, before = self.state, self.state.copy()
         phase, p, turn, kind = before[g.PHASE], self.actor, int(before[g.TURN]), before[g.KIND]
         verb, target, role = g.describe(a, p, before[g.N])
+        if phase == g.P_TURN:
+            said = int(g.KIND_ROLE[KIND_VERBS.index(verb)])
+        else:
+            said = role if verb == "block" else g.NONE
+        bluff = None if said == g.NONE else not before[g.HAND + p * 5 + said]
+        self._remember(a, bluff)
         g.step(s, a)
+        now, s[g.TURNS] = int(s[g.TURNS]), before[g.TURNS]  # log it under the turn it belongs to
         refund = 0
 
         if phase == g.P_TURN:
             kind = KIND_VERBS.index(verb)
             claim = int(g.KIND_ROLE[kind])
-            self._note("act", p, verb=verb, target=None if target is None else int(target), role=claim if claim >= 0 else None)
+            self._note("act", p, verb=verb, target=None if target is None else int(target), role=claim if claim >= 0 else None, bluff=bluff)
         elif phase == g.P_BLOCK and a != g.PASS:
-            self._note("block", p, role=role, verb=KIND_VERBS[kind])
+            self._note("block", p, role=role, verb=KIND_VERBS[kind], bluff=bluff)
         elif a == g.CHALLENGE:
             on_action = phase == g.P_CHALLENGE
             claimant = turn if on_action else int(before[g.BLOCKER])
@@ -209,6 +269,8 @@ class Room:
                 for _ in range(s[g.DEAD + q * 5 + r] - before[g.DEAD + q * 5 + r]):
                     self._note("lose", q, role=r)
             if g.cards_held(before, q) > 0 and g.cards_held(s, q) == 0:
+                self.chance[q] = 0.0
+                self.chance = [c / (sum(self.chance) or 1.0) for c in self.chance]
                 self._note("out", q)
 
         paid = g.KIND_COST[kind] if phase == g.P_TURN else 0
@@ -216,13 +278,17 @@ class Room:
         if gained > 0:
             source = int(before[g.TARGET]) if kind == g.K_STEAL else None
             self._note("gain", turn, amount=gained, source=source)
+        if s[g.PHASE] == g.P_EXCHANGE and phase != g.P_EXCHANGE:
+            self._note("draw", turn)
         if phase == g.P_EXCHANGE and s[g.TO_RETURN] == 0:
             self._note("exchanged", p)
 
         if s[g.PHASE] == g.P_OVER:
             self.phase = "over"
             self.last_winner = self.table[int(s[g.WINNER])]
+            self.chance = [float(q == s[g.WINNER]) for q in range(len(self.table))]
             self._note("win", int(s[g.WINNER]))
+        s[g.TURNS] = now
         same_question = s[g.PHASE] == phase and s[g.TURNS] == before[g.TURNS] and phase in (
             g.P_CHALLENGE, g.P_BLOCK, g.P_CHALLENGE_BLOCK,
         )
@@ -239,7 +305,7 @@ class Room:
         out = {
             "code": self.code, "phase": self.phase, "you": seat, "window": self.window,
             "host": member is self.host, "advice": self.advice,
-            "canAdvise": len(self.humans) == 1,
+            "canAdvise": len(self.humans) == 1, "speed": self.speed, "pace": SPEEDS[self.speed], "game": self.game,
             "members": [{"name": m.name, "bot": m.bot, "here": m.bot or m.connections > 0, "me": m is member} for m in self.members],
             "log": self.log, "players": [], "prompt": None, "waiting": [], "pending": None,
         }
@@ -254,9 +320,12 @@ class Room:
                 "lost": [r for r in range(5) for _ in range(s[g.DEAD + p * 5 + r])],
                 "hand": hand if p == seat or self.phase == "over" else None,
             })
+        out["deck"] = int(sum(s[g.DECK : g.DECK + 5]))
         if self.phase == "over":
             out["winner"] = int(s[g.WINNER])
+            out["review"] = self.review()
             return out
+        out["canSkip"] = not self.people_left()
 
         blocker, target = int(s[g.BLOCKER]), int(s[g.TARGET])
         out["turn"] = int(s[g.TURN])
@@ -281,3 +350,20 @@ class Room:
                     option["advice"] = round(float(probs[a]), 3)
                 out["prompt"]["actions"].append(option)
         return out
+
+    def review(self):
+        """The whole truth about a finished game. Never call this during one."""
+        assert self.phase == "over"
+        stats = []
+        for p in range(len(self.table)):
+            claims = [m for m in self.moves if m["p"] == p and m["bluff"] is not None]
+            called = [e for e in self.log if e["t"] == "challenge" and e["p"] == p]
+            stats.append({
+                "claims": len(claims), "bluffs": sum(m["bluff"] for m in claims),
+                "caught": sum(e["t"] == "challenge" and e["against"] == p and not e["honest"] for e in self.log),
+                "challenges": len(called), "right": sum(not e["honest"] for e in called),
+            })
+        return {
+            "deal": self.deal, "stats": stats, "moves": self.moves, "judged": self.critic is not None,
+            "bluff": [x["bluff"] for x in self.secrets], "chance": [x["chance"] for x in self.secrets],
+        }

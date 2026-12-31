@@ -19,11 +19,14 @@ from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
 from .. import engine as g
-from ..model import NumpyPolicy
-from .rooms import CODE_LETTERS, Room, RoomError
+from ..model import NumpyCritic, NumpyPolicy, critic_path
+from .rooms import CODE_LETTERS, SPEEDS, Room, RoomError
 
 STATIC = Path(__file__).parent / "static"
 MODEL = Path(os.environ.get("COUPBOT_MODEL", Path(__file__).parents[2] / "models" / "coupbot.npz"))
+# Photos of your own cards go here and replace the built-in paintings.
+MY_CARDS = Path(__file__).parents[2] / "my-cards"
+CARD_NAMES = ("duke", "assassin", "captain", "ambassador", "contessa", "back")
 MAX_ROOMS = 200
 AWAY_AFTER = 30  # seconds before a bot fills in for someone who dropped out
 EMPTY_ROOM_LIFETIME = 60 * 30
@@ -32,12 +35,19 @@ EMPTY_ROOM_LIFETIME = 60 * 30
 class LiveRoom(Room):
     """A Room plus the sockets watching it and the task that keeps it moving."""
 
-    def __init__(self, code, policy):
-        super().__init__(code, policy)
+    def __init__(self, code, policy, critic=None):
+        super().__init__(code, policy, critic=critic)
         self.sockets = {}  # WebSocket -> Member
         self.changed = asyncio.Event()
         self.task = None
         self.last_used = time.monotonic()
+        self.shown_until = 0.0  # when everyone will have seen what has happened so far
+        self.skipping = False
+
+    def _note(self, kind, seat, bluff=None, **details):
+        super()._note(kind, seat, bluff, **details)
+        seconds = self.log[-1]["ms"] / 1000 * SPEEDS[self.speed]
+        self.shown_until = max(self.shown_until, time.monotonic()) + seconds
 
     async def broadcast(self):
         self.last_used = time.monotonic()
@@ -48,16 +58,15 @@ class LiveRoom(Room):
                 self.sockets.pop(socket_, None)
 
     def pause(self):
-        """How long a bot appears to think. It must not depend on its cards."""
-        phase = self.state[g.PHASE]
-        if phase == g.P_TURN:
-            return 1.3
-        if phase in (g.P_LOSE, g.P_EXCHANGE):
-            return 0.9
-        return 0.7 if len(self.table) < 4 else 0.45
+        """How long to wait before a bot acts. It must not depend on its cards."""
+        if self.skipping:
+            return 0
+        thinking = 0.7 if self.state[g.PHASE] == g.P_TURN else 0.3
+        return max(self.shown_until - time.monotonic(), 0) + thinking * SPEEDS[self.speed]
 
     async def play(self):
         """Run one game: bots move by themselves, people when their answer arrives."""
+        self.skipping = False
         await self.broadcast()
         while self.phase == "playing":
             window = self.window
@@ -69,7 +78,8 @@ class LiveRoom(Room):
                 await asyncio.sleep(self.pause())
                 if self.window == window and self.actor == seat and self.controlled_by_bot(seat):
                     self.apply(self.bot_action())
-                    await self.broadcast()
+                    if not self.skipping or self.phase == "over":
+                        await self.broadcast()
                 continue
             self.changed.clear()
             try:
@@ -100,6 +110,7 @@ async def lifespan(app):
     if not MODEL.exists():
         raise SystemExit(f"No trained bot found at {MODEL}. Train one with: python -m coupbot.train")
     app.state.policy = NumpyPolicy.load(MODEL)
+    app.state.critic = NumpyCritic.load(critic_path(MODEL)) if critic_path(MODEL).exists() else None
     task = asyncio.create_task(sweep())
     yield
     task.cancel()
@@ -132,8 +143,27 @@ async def create_room(request: Request):
     code = "".join(random.SystemRandom().choices(CODE_LETTERS, k=4))
     while code in rooms:
         code = "".join(random.SystemRandom().choices(CODE_LETTERS, k=4))
-    rooms[code] = LiveRoom(code, request.app.state.policy)
+    rooms[code] = LiveRoom(code, request.app.state.policy, request.app.state.critic)
     return {"code": code}
+
+
+def own_card(name):
+    for ending in (".jpg", ".jpeg", ".png", ".webp"):
+        if (MY_CARDS / (name + ending)).is_file():
+            return MY_CARDS / (name + ending)
+    return None
+
+
+@app.get("/api/cards")
+async def cards():
+    """Which card pictures are the player's own photos."""
+    return [name for name in CARD_NAMES if own_card(name)]
+
+
+@app.get("/cards/{name}")
+async def card(name: str):
+    path = own_card(name) if name in CARD_NAMES else None
+    return FileResponse(path) if path else JSONResponse({"error": "No such card."}, 404)
 
 
 @app.get("/api/share")
@@ -164,6 +194,11 @@ async def handle(room, member, message):
         room.set_bots(message["count"])
     elif kind == "advice":
         room.set_advice(message["on"])
+    elif kind == "speed":
+        room.set_speed(message["to"])
+    elif kind == "skip":
+        if room.phase == "playing" and not room.people_left():
+            room.skipping = True
     elif kind == "lobby":
         room.to_lobby()
     elif kind == "start":
