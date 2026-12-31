@@ -14,10 +14,22 @@ If Numba is not installed the same code runs as ordinary Python: far too slow to
 train with, but plenty for hosting a game.
 """
 
+import hashlib
+from pathlib import Path
+
 import numpy as np
 
 try:
+    import numba
     from numba import njit
+
+    # Numba saves compiled code between runs but only notices changes to the file a
+    # function is written in, not to the files it calls. After an edit here, code
+    # elsewhere would silently keep running the old rules. So the saved code goes in
+    # a folder named after the contents of the whole package.
+    _here = Path(__file__).parent
+    _sources = b"".join(f.read_bytes() for f in sorted(_here.glob("*.py")))
+    numba.config.CACHE_DIR = str(_here / "__pycache__" / f"numba-{hashlib.sha256(_sources).hexdigest()[:12]}")
 except ImportError:  # pragma: no cover - exercised only on lightweight servers
 
     def njit(*args, **kwargs):

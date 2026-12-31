@@ -1,6 +1,6 @@
 """Teach a policy to play Coup by having it play itself (PPO self-play).
 
-    python -m coupbot.train --name main --minutes 45
+    python -m coupbot.train --name main --millions 300
 
 The same loop measures how beatable a finished bot is. Freeze the bot, then train
 a fresh policy whose only goal is to beat it (an "exploiter"):
@@ -20,7 +20,7 @@ import numpy as np
 import torch
 
 from . import scripted
-from .engine import MAX_PLAYERS, N_ACTIONS, njit
+from .engine import MAX_PLAYERS, MAX_TURNS, N_ACTIONS, P_TURN, PHASE, TURNS, njit
 from .evaluate import win_rate
 from .features import HIDDEN_SIZE, OBS_SIZE
 from .model import Critic, NumpyPolicy, Policy, load_policy, sample, save_policy, trim
@@ -28,7 +28,7 @@ from .vecenv import VecCoup
 
 
 @njit(cache=True)
-def advantages(values, rewards, done, actor, mine, next_value, lam, adv):
+def advantages(values, rewards, cost, done, actor, mine, next_value, lam, adv):
     """Generalised advantage estimation, tracked separately for every seat.
 
     "Advantage" is how much better things turned out than the critic expected. In
@@ -46,7 +46,7 @@ def advantages(values, rewards, done, actor, mine, next_value, lam, adv):
                 carry[:] = 0.0
             if mine[t, e]:
                 p = actor[t, e]
-                surprise = value[p] - values[t, e]
+                surprise = value[p] - cost[t, e] - values[t, e]
                 carry[p] = surprise + lam * carry[p]
                 adv[t, e] = carry[p]
                 value[p] = values[t, e]
@@ -64,9 +64,12 @@ class Rollout:
         self.logp = np.zeros(shape, np.float32)
         self.value = np.zeros(shape, np.float32)
         self.reward = np.zeros((*shape, MAX_PLAYERS), np.float32)
+        self.cost = np.zeros(shape, np.float32)
         self.done = np.zeros(shape, np.bool_)
+        self.turns = np.zeros(shape, np.int64)
         self.actor = np.zeros(shape, np.int64)
         self.mine = np.ones(shape, np.bool_)
+        self.players = np.zeros(shape, np.float32)
         self.adv = np.zeros(shape, np.float32)
 
 
@@ -126,7 +129,8 @@ class Trainer:
         frozen = self.opponent or (self.past[self.rng.integers(len(self.past))] if self.past else None)
         for t in range(self.args.steps):
             obs, hidden, mask = env.view()
-            d.obs[t], d.hidden[t], d.mask[t], d.actor[t] = obs, hidden, mask, env.actor
+            d.obs[t], d.hidden[t], d.mask[t] = obs, hidden, mask
+            d.actor[t], d.players[t] = env.actor, env.n_players
             obs_t, mask_t = self.tensor(d.obs[t]), self.tensor(d.mask[t])
             logp = self.policy(obs_t, mask_t).cpu().numpy()
             action = sample(np.exp(logp), self.rng)
@@ -138,6 +142,10 @@ class Trainer:
                 action = np.where(seated == FROZEN, sample(probs, self.rng), action)
             scripted.act_batch(seated == SCRIPTED, self.crowd[rows, d.actor[t]], env.states, mask, action)
             d.action[t] = action
+            # A whisper of a cost for each turn taken. Without it, three-player games
+            # froze: striking first helps the third player most, so nobody did.
+            d.cost[t] = self.args.turn_cost * (env.states[:, PHASE] == P_TURN)
+            d.turns[t] = env.states[:, TURNS]
             d.reward[t], d.done[t] = env.step(action)
             self.invite(d.done[t])
 
@@ -151,7 +159,7 @@ class Trainer:
         for seat in range(self.args.players[1]):
             obs, hidden = env.view_seat(seat)
             next_value[:, seat] = self.critic(self.tensor(obs), self.tensor(hidden)).cpu().numpy()
-        advantages(d.value, d.reward, d.done, d.actor, d.mine, next_value, self.args.lam, d.adv)
+        advantages(d.value, d.reward, d.cost, d.done, d.actor, d.mine, next_value, self.args.lam, d.adv)
 
     def learn(self, entropy_weight):
         """Improve both networks using the batch just collected."""
@@ -160,6 +168,9 @@ class Trainer:
         flat = lambda x: self.tensor(x.reshape(-1, *x.shape[2:])[keep])
         obs, hidden, mask, action = flat(d.obs), flat(d.hidden), flat(d.mask), flat(d.action)
         old_logp, adv, target = flat(d.logp), flat(d.adv), flat(d.adv + d.value)
+        # One decision moves your chances less at a bigger table, so the same bonus
+        # would buy far more randomness there. Shrink it to match.
+        bonus = entropy_weight * 2 / flat(d.players)
         stats = []
         for _ in range(args.epochs):
             order = torch.randperm(len(keep), device=self.device)
@@ -177,16 +188,16 @@ class Trainer:
 
                 # Pay for unpredictability. In a bluffing game this is what keeps
                 # the policy near an equilibrium instead of chasing its own tail.
-                entropy = -(logp.exp() * logp.clamp(min=-20)).sum(1).mean()
+                entropy = -(logp.exp() * logp.clamp(min=-20)).sum(1)
 
                 value_loss = (self.critic(obs[idx], hidden[idx]) - target[idx]).pow(2).mean()
-                loss = policy_loss - entropy_weight * entropy + 0.5 * value_loss
+                loss = policy_loss - (bonus[idx] * entropy).mean() + 0.5 * value_loss
 
                 self.optimizer.zero_grad()
                 loss.backward()
                 torch.nn.utils.clip_grad_norm_(self.params, 0.5)
                 self.optimizer.step()
-                stats.append(torch.stack([entropy, value_loss, (chosen - old_logp[idx]).pow(2).mean() / 2]).detach())
+                stats.append(torch.stack([entropy.mean(), value_loss, (chosen - old_logp[idx]).pow(2).mean() / 2]).detach())
         # The averaged policy is steadier than any one snapshot. Average over a short
         # window at first, or it would mostly remember its random starting weights.
         self.updates += 1
@@ -215,7 +226,7 @@ class Trainer:
         out.mkdir(parents=True, exist_ok=True)
         log, writer = open(out / "log.csv", "w", newline=""), None
         start, steps, iteration = time.time(), 0, 0
-        while (progress := (time.time() - start) / (args.minutes * 60)) < 1:
+        while (progress := steps / (args.millions * 1e6)) < 1:
             # Explore boldly at first, then settle: both dials shrink over time.
             entropy_weight = args.entropy[0] * (args.entropy[1] / args.entropy[0]) ** progress
             for group in self.optimizer.param_groups:
@@ -229,7 +240,8 @@ class Trainer:
             if iteration % args.log_every == 0:
                 row = {
                     "minutes": (time.time() - start) / 60, "decisions": int(steps),
-                    "entropy": entropy, "critic_r2": explained, "kl": kl, **self.measure(),
+                    "entropy": entropy, "critic_r2": explained, "kl": kl,
+                    "stalled": (self.data.turns[self.data.done] >= MAX_TURNS - 2).mean(), **self.measure(),
                 }
                 if writer is None:
                     writer = csv.DictWriter(log, row)
@@ -245,26 +257,27 @@ class Trainer:
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--name", default="main", help="results go to runs/<name>/")
-    parser.add_argument("--minutes", type=float, default=45)
+    parser.add_argument("--millions", type=float, default=300, help="decisions to learn from, in millions")
     parser.add_argument("--players", type=int, nargs=2, default=(2, 6), metavar=("MIN", "MAX"))
     parser.add_argument("--against", help="freeze this policy and learn to beat it")
     parser.add_argument("--crowd", type=float, default=0.25, help="share of tables with scripted guests")
     parser.add_argument("--old-selves", type=float, default=0.15, help="share of tables with earlier versions")
     parser.add_argument("--remember-every", type=int, default=100, help="iterations between saved versions")
     parser.add_argument("--resume", help="start from an exported policy")
-    parser.add_argument("--entropy", type=float, nargs=2, default=(0.05, 0.005), metavar=("START", "END"))
+    parser.add_argument("--entropy", type=float, nargs=2, default=(0.05, 0.003), metavar=("START", "END"))
+    parser.add_argument("--turn-cost", type=float, default=0.005, help="small price per turn, to discourage stalling")
     parser.add_argument("--lr", type=float, default=5e-4)
     parser.add_argument("--lr-end", type=float, default=5e-5)
     parser.add_argument("--clip", type=float, default=0.2)
     parser.add_argument("--lam", type=float, default=0.95)
-    parser.add_argument("--epochs", type=int, default=1)
+    parser.add_argument("--epochs", type=int, default=2)
     parser.add_argument("--minibatch", type=int, default=16384)
     parser.add_argument("--envs", type=int, default=4096)
     parser.add_argument("--steps", type=int, default=64)
     parser.add_argument("--width", type=int, default=384)
     parser.add_argument("--depth", type=int, default=3)
     parser.add_argument("--average", type=float, default=0.98, help="how slowly the averaged policy moves")
-    parser.add_argument("--log-every", type=int, default=50)
+    parser.add_argument("--log-every", type=int, default=40)
     parser.add_argument("--seed", type=int, default=1)
     Trainer(parser.parse_args()).run()
 

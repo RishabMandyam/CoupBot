@@ -3,6 +3,10 @@
 Neural networks are efficient on batches and wasteful one input at a time, so
 training plays thousands of games side by side: ask the network for every game's
 next move in one go, apply them all, repeat. Finished games restart immediately.
+
+Every table keeps its number of players for good. Drawing a new number for each
+game sounds just as fair but is not: games with more players last far longer, so
+they would crowd out the short two-player ones.
 """
 
 import numpy as np
@@ -14,7 +18,7 @@ from .features import HIDDEN_SIZE, OBS_SIZE, observe, observe_hidden
 
 @njit(cache=True)
 def _reset(states, env, min_players, max_players):
-    n = np.random.randint(min_players, max_players + 1)
+    n = min_players + env % (max_players - min_players + 1)
     g.new_game(states[env], n, np.random.randint(0, n))
 
 
