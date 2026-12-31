@@ -1,0 +1,20 @@
+[build-system]
+requires = ["setuptools>=69"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "coupbot"
+version = "0.1.0"
+description = "A self-taught Coup player, and a table to play it at"
+requires-python = ">=3.10"
+dependencies = ["numpy", "numba", "fastapi", "uvicorn[standard]"]
+
+[project.optional-dependencies]
+train = ["torch", "matplotlib"]
+dev = ["pytest", "httpx"]
+
+[tool.setuptools.packages.find]
+include = ["coupbot*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
