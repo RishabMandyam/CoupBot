@@ -76,7 +76,7 @@ The fix is a small bonus for **entropy**, a measure of how spread out the probab
 | 0.02 | 82.0% | **57.9%** |
 | 0.05 | 78.6% | 62.3% |
 
-The smallest bonus looks best against simple opponents and is the easiest to exploit: it has settled into habits. The largest wastes moves on noise. The middle one gives up a little against weak players and is much harder to beat. Each row is a single run, so trust the pattern more than the decimals.
+The smallest bonus looks best against simple opponents and is the easiest to exploit: it has settled into habits. The largest wastes moves on noise. The middle one gives up a little against weak players and is much harder to beat. Each row is a single run, so trust the pattern more than the decimals. The included bot kept its bonus at 0.02 for its last 450 million decisions.
 
 For years people believed ordinary methods like PPO could not handle bluffing games and that you needed specialised algorithms such as counterfactual regret minimisation, which powers the superhuman poker bots. [Rudolph et al.](https://arxiv.org/abs/2502.08938) ran thousands of comparisons and found that well-tuned policy gradient methods do as well or better. That result is why this project uses PPO.
 
@@ -91,11 +91,15 @@ Two changes addressed this:
 
 Together these let the bot start from a balanced strategy and adjust once it learns who it is dealing with.
 
-## 9. Three lessons from training this bot
+## 9. Four lessons from training this bot
 
 The code above looks tidy. Getting there was not. These are the mistakes that taught the most, and each is common in RL projects.
 
 **The bot found a truce.** After one long run, copies of the bot played three-player games by swapping cards with the deck, every turn, until the 200-turn limit. That was all 2,500 games in the sample. It was not a bug in the learning: at a table of three, whoever strikes first weakens a rival and themselves, and the third player profits. Doing nothing was the clever answer to the question we had asked. The fix was to change the question, with a tiny cost for every turn taken (`--turn-cost`). RL optimises the reward you wrote, not the one you meant.
+
+**The truce came back in disguise.** A later version trained for another 300 million decisions and looked as good or better on almost every test. At six players, though, a third of its games against itself never finished. Three turns in four were steals: coins went round in circles and nobody challenged. The cause was a rule meant as a safety net. A game cut off at 200 turns still paid a full win to whoever had the most cards and coins, so hoarding and waiting was a good plan. Now an unfinished game is a loss for everyone (`vecenv._step`), and with 150 million more decisions the habit was gone: in 2,500 six-player test games, none ran out of time.
+
+The training log had shown nothing wrong. It averaged stalled games over all table sizes, and quick two-player games drowned out the slow ones. It now reports the largest tables separately. When an average looks fine, check what it is averaging.
 
 **Fair is not always balanced.** Table sizes were drawn evenly, so each size got the same number of *games*. But long games contain far more decisions, and learning happens per decision. Two-player games ended up with 1.2% of the practice, and it showed. Now each table keeps its size, so each size gets the same number of decisions.
 
@@ -113,7 +117,7 @@ This is the question to be most careful about, because the obvious test is usele
 python -m coupbot.train --name exploiter --against models/coupbot.npz --players 2 2 --millions 60
 ```
 
-The results are in the [README](../README.md#how-strong-is-it).
+Compare attackers only when they had equal practice. The first finished version of this bot lost 67% of its games to an exploiter with 40 million decisions of training. The current version loses 64% to the same attack: a real gain, but a small one. The latest results are in the [README](../README.md#how-strong-is-it).
 
 ## Experiments to try
 

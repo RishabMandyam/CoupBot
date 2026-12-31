@@ -102,15 +102,17 @@ Two kinds of test, one flattering and one not.
 
 | Opponents | 2 players | 3 | 4 | 5 | 6 |
 |---|---|---|---|---|---|
-| *Honest*: never bluffs, challenges only certain lies | 83% | 77% | 65% | 54% | 40% |
-| *Hustler*: bluffs a lot, challenges on a whim | 77% | 68% | 64% | 62% | 59% |
-| *Calculator*: bluffs a lot, counts cards before challenging | 79% | 67% | 60% | 58% | 53% |
-| *Random* moves | 83% | 79% | 79% | 83% | 84% |
+| *Honest*: never bluffs, challenges only certain lies | 83% | 77% | 66% | 56% | 38% |
+| *Hustler*: bluffs a lot, challenges on a whim | 76% | 68% | 66% | 65% | 62% |
+| *Calculator*: bluffs a lot, counts cards before challenging | 78% | 66% | 59% | 59% | 55% |
+| *Random* moves | 83% | 79% | 82% | 86% | 89% |
 | **Even odds** | 50% | 33% | 25% | 20% | 17% |
 
-![Win rates during training at two, four and six players. All climb steadily, fastest in the first 100 million decisions, and level off above even odds.](docs/training.png)
+The curves below show the first 300 million of its 750 million decisions.
 
-**Against an opponent built to beat it.** An *exploiter* is a second network whose only goal is to find this bot's weak spots, while the bot stands still. After 40 million decisions of practice it wins **66%** of two-player games. At four players, where 25% is even, it wins **32%** after 25 million.
+![Win rates during the first stage of training at two, four and six players. All climb, fastest in the first 100 million decisions, and level off above even odds.](docs/training.png)
+
+**Against an opponent built to beat it.** An *exploiter* is a second network whose only goal is to find this bot's weak spots, while the bot stands still. After 40 million decisions of practice it wins **64%** of two-player games. At four players, where 25% is even, it wins **29%** after 25 million.
 
 So the bot is strong, but not unbeatable: it has habits, and an opponent with endless patience can learn them. You would need tens of thousands of games to do the same. [The guide](docs/how-it-learns.md#10-how-good-is-it-really) explains why this is the test that matters.
 
@@ -127,7 +129,7 @@ flowchart LR
 
 The algorithm is **PPO**, the same family used for robots and language models. Coup needs four things on top:
 
-- **Staying unpredictable.** A player who bluffs in a pattern gets caught. The bot earns a small bonus for keeping its options open (*entropy*), which shrinks as training goes on and is smaller at bigger tables.
+- **Staying unpredictable.** A player who bluffs in a pattern gets caught. The bot earns a small bonus for keeping its options open (*entropy*), which is smaller at bigger tables.
 - **A judge that sees everything.** During training only, the judging network sees all the cards, which makes its verdicts less noisy. The playing network never does, so the finished bot cannot cheat.
 - **Varied company.** At about 40% of training tables, some seats go to scripted players with random personalities, or to earlier versions of the bot. Otherwise it would expect everyone to think like itself.
 - **Memory for habits.** It tracks who has been caught bluffing, who was proven honest and who likes to challenge.
@@ -141,7 +143,7 @@ pip install -e ".[train]"
 python -m coupbot.train --name mine --millions 300
 ```
 
-300 million decisions take about 47 minutes on an M1 Pro MacBook. Training uses an Apple or NVIDIA graphics chip if there is one. For a first look, `--millions 10` finishes in a couple of minutes.
+300 million decisions take about 47 minutes on an M1 Pro MacBook. The included bot learned from 750 million in three stages, about two hours in all; [the guide](docs/how-it-learns.md#9-four-lessons-from-training-this-bot) tells what went wrong on the way. Training uses an Apple or NVIDIA graphics chip if there is one. For a first look, `--millions 10` finishes in a couple of minutes.
 
 Progress is written to `runs/mine/`:
 
