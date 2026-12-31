@@ -117,7 +117,17 @@ async def lifespan(app):
 
 
 app = FastAPI(lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
-app.mount("/static", StaticFiles(directory=STATIC), name="static")
+FRESH = {"Cache-Control": "no-cache"}  # ask again each time, so an update never mixes old and new files
+
+
+class FreshFiles(StaticFiles):
+    def file_response(self, *args, **kwargs):
+        response = super().file_response(*args, **kwargs)
+        response.headers.update(FRESH)
+        return response
+
+
+app.mount("/static", FreshFiles(directory=STATIC), name="static")
 
 
 def lan_address():
@@ -133,7 +143,7 @@ def lan_address():
 @app.get("/")
 @app.get("/r/{code}")
 async def page(code: str = ""):
-    return FileResponse(STATIC / "index.html")
+    return FileResponse(STATIC / "index.html", headers=FRESH)
 
 
 @app.post("/api/rooms")
@@ -163,7 +173,7 @@ async def cards():
 @app.get("/cards/{name}")
 async def card(name: str):
     path = own_card(name) if name in CARD_NAMES else None
-    return FileResponse(path) if path else JSONResponse({"error": "No such card."}, 404)
+    return FileResponse(path, headers=FRESH) if path else JSONResponse({"error": "No such card."}, 404)
 
 
 @app.get("/api/share")

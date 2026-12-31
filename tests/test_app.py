@@ -1,5 +1,7 @@
 """Plays whole games over the real WebSocket protocol."""
 
+import re
+
 import numpy as np
 import pytest
 from fastapi.testclient import TestClient
@@ -75,6 +77,16 @@ def test_bad_input_is_survivable(client):
             ws.send_json(junk)
         ws.send_json({"type": "bots", "count": 99})
         assert len(until(ws, lambda m: len(m.get("members", [])) > 1)["members"]) == 6
+
+
+def test_every_file_the_page_needs_is_served_fresh(client):
+    static = server.STATIC
+    for path in [p for p in static.rglob("*") if p.is_file() and not p.name.startswith(".")]:
+        response = client.get(f"/static/{path.relative_to(static)}")
+        assert response.status_code == 200 and response.headers["cache-control"] == "no-cache"
+    text = "".join(p.read_text() for p in static.glob("*.*") if p.suffix in (".js", ".css", ".html"))
+    for name in set(re.findall(r"(?:art|fonts)/([\w-]+\.(?:png|svg|woff2))", text)):
+        assert list(static.rglob(name)), f"{name} is used but missing"
 
 
 def test_speed_reaches_every_screen(client):
