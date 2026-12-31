@@ -545,10 +545,9 @@ function choices(say) {
   if (q.phase === "turn") {
     if (choosing) {
       const spec = TURN_ACTIONS.find((x) => x.verb === choosing);
-      return [h("h3", {}, `${spec.name}: choose a rival`),
+      return [h("div", { class: "choice" }, h("h3", {}, `${spec.name}: choose a rival`), button("Back", () => { choosing = null; render(); })),
         h("div", { class: "actions" }, options.filter((o) => o.verb === choosing).map((o) =>
-          actionButton({ name: view.players[o.target].name, effect: `${coins(view.players[o.target].coins)}, ${view.players[o.target].held} card${view.players[o.target].held === 1 ? "" : "s"}`, role: spec.role, icon: spec.icon, advice: o.advice, onclick: () => act(o.id) }))),
-        h("div", {}, button("Back", () => { choosing = null; render(); }))];
+          actionButton({ name: view.players[o.target].name, effect: `${coins(view.players[o.target].coins)}, ${view.players[o.target].held} card${view.players[o.target].held === 1 ? "" : "s"}`, role: spec.role, icon: spec.icon, advice: o.advice, onclick: () => act(o.id) })))];
     }
     const grouped = TURN_ACTIONS.map((spec) => {
       const matching = options.filter((o) => o.verb === spec.verb);

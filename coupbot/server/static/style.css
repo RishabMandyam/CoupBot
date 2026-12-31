@@ -299,6 +299,8 @@ body:has(.lobby), body:has(.review) { background: #1f2a4c url("art/hall.png") 50
 .prompt { display: grid; gap: 0.6rem; animation: rise 0.18s steps(3); }
 @keyframes rise { from { translate: 0 12px; } }
 .prompt h3 { font-size: 1.5rem; }
+.choice { display: flex; justify-content: space-between; align-items: center; gap: 1rem; }
+.choice .btn { padding-block: 0 0.2rem; }
 .actions { display: grid; grid-template-columns: repeat(auto-fill, minmax(11.25rem, 1fr)); gap: 0.85rem; }
 .actions.few { grid-template-columns: repeat(auto-fill, minmax(15rem, 1fr)); }
 .action { --line: var(--ink); display: grid; grid-template-columns: 2.5rem 1fr auto; align-items: center; min-height: 3rem; padding: 0; border: 0; background: var(--cream); color: var(--ink); text-align: left; box-shadow: var(--step), inset 0 calc(-1 * var(--p)) 0 #0b0f1e33; }
@@ -447,8 +449,29 @@ td svg { display: inline-block; width: 1.6rem; padding: 0.2rem; vertical-align: 
   .actions { gap: 0.7rem; }
   .action { min-height: 2.75rem; }
 }
+@media (min-width: 72.01rem) and (max-height: 56rem) {
+  .spot { width: 5.8rem; }
+  .spot .card { --w: 5.8rem; }
+  .spot:empty { height: calc(5.8rem * 60 / 44); }
+}
+@media (min-width: 72.01rem) and (max-height: 47.9rem) {
+  .spot { width: 4.6rem; }
+  .spot .card { --w: 4.6rem; }
+  .spot:empty { height: calc(4.6rem * 60 / 44); }
+  .spotlight.two { gap: 2.4rem; }
+}
+@media (min-width: 72.01rem) and (max-width: 79.99rem) and (max-height: 47.9rem) {
+  .speech .muted { display: none; } /* the thought bubbles say the same */
+}
+@media (min-width: 80rem) and (max-height: 56rem) {
+  .prompt { gap: 0.4rem; }
+  .me { height: 12.6rem; }
+  .seat .card { --w: 5.4rem; }
+  .actions { gap: 0.7rem; }
+  .action { min-height: 2.75rem; }
+}
 @media (max-width: 72rem) {
-  .game { height: auto; min-height: 100dvh; grid-template: auto 32rem auto 1fr / minmax(0, 1fr); grid-template-areas: "bar" "table" "me" "log"; }
+  .game { height: auto; min-height: 100dvh; grid-template: auto 33rem auto 1fr / minmax(0, 1fr); grid-template-areas: "bar" "table" "me" "log"; }
   .me { height: auto; min-height: 14.6rem; }
   .log { border-left: 0; border-top: var(--p) solid var(--ink); }
   .turns { max-height: 24rem; }
@@ -503,6 +526,7 @@ td svg { display: inline-block; width: 1.6rem; padding: 0.2rem; vertical-align: 
   .spot:empty { height: calc(5rem * 60 / 44); }
   .spot .card { --w: 5rem; }
   .spotlight.two .spot, .spotlight.two .card { width: 4.2rem; }
+  .spotlight.two .spot small { margin-inline: 0; white-space: normal; }
   .spotlight.two .card { --w: 4.2rem; }
   .stamp { font-size: 1.5rem; padding-inline: 0.45rem; }
   .spread { min-height: calc(2.4rem * 60 / 44); }
