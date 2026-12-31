@@ -1,5 +1,7 @@
 """The two networks, and a NumPy copy of the policy for playing without PyTorch."""
 
+from pathlib import Path
+
 import numpy as np
 
 from .engine import N_ACTIONS
@@ -55,24 +57,38 @@ def _weights(policy):
     return [(to_numpy(m.weight), to_numpy(m.bias)) for m in linear]
 
 
-def save_policy(policy, path):
-    """Export weights to a plain .npz that NumpyPolicy can run."""
+def save(network, path):
+    """Export either network's weights to a plain .npz that NumPy can run."""
     arrays = {}
-    for i, (w, b) in enumerate(_weights(policy)):
+    for i, (w, b) in enumerate(_weights(network)):
         arrays[f"w{i}"], arrays[f"b{i}"] = w, b
     np.savez_compressed(path, **arrays)
 
 
-def load_policy(path):
-    """Load an exported .npz back into a PyTorch Policy."""
+def critic_path(policy_path):
+    """Where the critic that belongs to a saved policy lives."""
+    path = Path(policy_path)
+    return path.with_name(path.stem + "-critic.npz")
+
+
+def _load(cls, path):
     layers = NumpyPolicy.load(path).layers
-    policy = Policy(width=layers[0][0].shape[0], depth=len(layers) - 1)
-    linear = [m for m in policy.net if hasattr(m, "weight")]
+    network = cls(width=layers[0][0].shape[0], depth=len(layers) - 1)
+    linear = [m for m in network.net if hasattr(m, "weight")]
     with torch.no_grad():
         for m, (w, b) in zip(linear, layers):
             m.weight.copy_(torch.from_numpy(w))
             m.bias.copy_(torch.from_numpy(b))
-    return policy
+    return network
+
+
+def load_policy(path):
+    """Load an exported policy back into PyTorch."""
+    return _load(Policy, path)
+
+
+def load_critic(path):
+    return _load(Critic, path)
 
 
 class NumpyPolicy:
@@ -90,15 +106,28 @@ class NumpyPolicy:
     def from_torch(cls, policy):
         return cls(_weights(policy))
 
-    def probs(self, obs, mask):
-        x = np.atleast_2d(obs)
+    def forward(self, x):
+        x = np.atleast_2d(x)
         for i, (w, b) in enumerate(self.layers):
             x = x @ w.T + b
             if i < len(self.layers) - 1:
                 np.maximum(x, 0, out=x)
+        return x
+
+    def probs(self, obs, mask):
+        x = self.forward(obs)
         x = np.where(np.atleast_2d(mask), x, -np.inf)
         x = np.exp(x - x.max(axis=1, keepdims=True))
         return x / x.sum(axis=1, keepdims=True)
+
+
+class NumpyCritic(NumpyPolicy):
+    """The critic, for looking back at a finished game. It sees everyone's cards."""
+
+    def win_chance(self, obs, hidden, n_players):
+        value = self.forward(np.concatenate([np.atleast_2d(obs), np.atleast_2d(hidden)], axis=1))[:, 0]
+        loss = -1 / (n_players - 1)  # turn the reward scale back into a probability
+        return np.clip((value - loss) / (1 - loss), 0, 1)
 
 
 def trim(probs, floor=0.02):

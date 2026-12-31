@@ -23,7 +23,7 @@ from . import scripted
 from .engine import MAX_PLAYERS, MAX_TURNS, N_ACTIONS, P_TURN, PHASE, TURNS, njit
 from .evaluate import win_rate
 from .features import HIDDEN_SIZE, OBS_SIZE
-from .model import Critic, NumpyPolicy, Policy, load_policy, sample, save_policy, trim
+from .model import Critic, NumpyPolicy, Policy, critic_path, load_critic, load_policy, sample, save, trim
 from .vecenv import VecCoup
 
 
@@ -86,14 +86,20 @@ class Trainer:
         self.env = VecCoup(args.envs, *args.players, seed=args.seed)
         self.policy = Policy(args.width, args.depth).to(self.device)
         self.critic = Critic(args.width, args.depth).to(self.device)
+        self.warmup = 0
         if args.resume:
             self.policy = load_policy(args.resume).to(self.device)
+            if critic_path(args.resume).exists() and not args.against:
+                self.critic = load_critic(critic_path(args.resume)).to(self.device)
+            else:
+                self.warmup = 25  # let a brand-new critic settle before trusting its advice
         self.average = copy.deepcopy(self.policy)
         self.opponent = load_policy(args.against).to(self.device) if args.against else None
         self.params = [*self.policy.parameters(), *self.critic.parameters()]
         self.optimizer = torch.optim.Adam(self.params, lr=args.lr, eps=1e-5)
         self.data = Rollout(args.steps, args.envs)
         self.updates = 0
+        self.rivals = [load_policy(p).to(self.device) for p in args.rivals]  # e.g. exploiters
         self.past = []  # earlier versions of the policy, for variety
         self.seats = np.zeros((args.envs, MAX_PLAYERS), np.int64)
         self.crowd = np.zeros((args.envs, MAX_PLAYERS, 3))
@@ -112,7 +118,7 @@ class Trainer:
             self.seats[rows, 0] = LEARNER
             return
         kind = self.rng.random(len(rows))
-        guest = np.where(kind < self.args.crowd, SCRIPTED, FROZEN if self.past else LEARNER)
+        guest = np.where(kind < self.args.crowd, SCRIPTED, FROZEN if self.rivals or self.past else LEARNER)
         mixed = kind < self.args.crowd + self.args.old_selves
         taken = mixed[:, None] & (self.rng.random((len(rows), MAX_PLAYERS)) < 0.65)
         taken[np.arange(len(rows)), self.rng.integers(self.env.n_players[rows])] = False  # keep a learner
@@ -126,7 +132,8 @@ class Trainer:
     def collect(self):
         """Play `steps` decisions at every table, writing everything down."""
         d, env, rows = self.data, self.env, np.arange(self.args.envs)
-        frozen = self.opponent or (self.past[self.rng.integers(len(self.past))] if self.past else None)
+        pool = [self.opponent] if self.opponent else self.rivals + self.past
+        frozen = pool[self.rng.integers(len(pool))] if pool else None
         for t in range(self.args.steps):
             obs, hidden, mask = env.view()
             d.obs[t], d.hidden[t], d.mask[t] = obs, hidden, mask
@@ -170,7 +177,8 @@ class Trainer:
         old_logp, adv, target = flat(d.logp), flat(d.adv), flat(d.adv + d.value)
         # One decision moves your chances less at a bigger table, so the same bonus
         # would buy far more randomness there. Shrink it to match.
-        bonus = entropy_weight * 2 / flat(d.players)
+        bonus = entropy_weight * (2 / flat(d.players)) ** 2.5
+        learn_policy = self.updates >= self.warmup
         stats = []
         for _ in range(args.epochs):
             order = torch.randperm(len(keep), device=self.device)
@@ -191,9 +199,11 @@ class Trainer:
                 entropy = -(logp.exp() * logp.clamp(min=-20)).sum(1)
 
                 value_loss = (self.critic(obs[idx], hidden[idx]) - target[idx]).pow(2).mean()
-                loss = policy_loss - (bonus[idx] * entropy).mean() + 0.5 * value_loss
+                loss = 0.5 * value_loss
+                if learn_policy:
+                    loss = loss + policy_loss - (bonus[idx] * entropy).mean()
 
-                self.optimizer.zero_grad()
+                self.optimizer.zero_grad(set_to_none=True)
                 loss.backward()
                 torch.nn.utils.clip_grad_norm_(self.params, 0.5)
                 self.optimizer.step()
@@ -219,6 +229,10 @@ class Trainer:
         sizes = [n for n in (2, 4, 6) if lo <= n <= hi] or [lo]
         styles = (scripted.HONEST, scripted.HUSTLER, scripted.CALCULATOR)
         return {f"{scripted.NAMES[k]}_{n}p": win_rate(policy, k, n, 2000) for n in sizes for k in styles}
+
+    def save(self, path):
+        save(self.average, path)
+        save(self.critic, critic_path(path))
 
     def run(self):
         args = self.args
@@ -249,8 +263,8 @@ class Trainer:
                 writer.writerow({k: round(v, 5) for k, v in row.items()})
                 log.flush()
                 print("  ".join(f"{k}={v:.3g}" if k != "decisions" else f"{v / 1e6:.0f}M" for k, v in row.items()), flush=True)
-                save_policy(self.average, out / "policy.npz")
-        save_policy(self.average, out / "policy.npz")
+                self.save(out / "policy.npz")
+        self.save(out / "policy.npz")
         print(f"saved {out / 'policy.npz'} after {steps / 1e6:.0f}M decisions")
 
 
@@ -263,7 +277,8 @@ def main():
     parser.add_argument("--crowd", type=float, default=0.25, help="share of tables with scripted guests")
     parser.add_argument("--old-selves", type=float, default=0.15, help="share of tables with earlier versions")
     parser.add_argument("--remember-every", type=int, default=100, help="iterations between saved versions")
-    parser.add_argument("--resume", help="start from an exported policy")
+    parser.add_argument("--rivals", nargs="*", default=[], help="saved policies to invite as guests, such as exploiters")
+    parser.add_argument("--resume", help="start from a saved policy (and its critic, if saved)")
     parser.add_argument("--entropy", type=float, nargs=2, default=(0.05, 0.003), metavar=("START", "END"))
     parser.add_argument("--turn-cost", type=float, default=0.005, help="small price per turn, to discourage stalling")
     parser.add_argument("--lr", type=float, default=5e-4)
