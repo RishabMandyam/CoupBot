@@ -43,6 +43,16 @@ def test_every_table_size_gets_equal_practice():
     assert list(np.bincount(env.n_players)[2:]) == [200] * 5
 
 
+def test_waiting_for_the_turn_limit_pays_nobody():
+    env = VecCoup(5, 2, 6, seed=0)
+    env.states[:, g.TURNS] = g.MAX_TURNS - 1
+    sizes = env.n_players.copy()
+    rewards, done = env.step(np.zeros(5, np.int64))  # everyone takes income
+    assert done.all()
+    for n, row in zip(sizes, rewards):
+        np.testing.assert_allclose(row[:n], -1 / (n - 1), rtol=1e-6)
+
+
 def test_compiled_code_is_tied_to_the_source():
     """An edit anywhere in the package must not leave old rules running elsewhere."""
     show = "import coupbot.engine, numba; print(numba.config.CACHE_DIR)"

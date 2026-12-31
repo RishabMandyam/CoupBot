@@ -252,10 +252,13 @@ class Trainer:
             if self.opponent is None and iteration % args.remember_every == 0:
                 self.past = [*self.past, copy.deepcopy(self.policy)][-12:]
             if iteration % args.log_every == 0:
+                # Look at the largest tables alone: they stall first, and an average
+                # over all sizes is mostly quick two-player games, which hides it.
+                largest = self.data.turns[self.data.done & (self.data.players == args.players[1])]
                 row = {
                     "minutes": (time.time() - start) / 60, "decisions": int(steps),
                     "entropy": entropy, "critic_r2": explained, "kl": kl,
-                    "stalled": (self.data.turns[self.data.done] >= MAX_TURNS - 2).mean(), **self.measure(),
+                    "turns": largest.mean(), "stalled": (largest >= MAX_TURNS - 2).mean(), **self.measure(),
                 }
                 if writer is None:
                     writer = csv.DictWriter(log, row)

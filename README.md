@@ -188,7 +188,8 @@ What the training-health columns mean:
 |---|---|---|
 | `entropy` | How spread out the bot's choices are | Falls slowly and stays above zero |
 | `critic_r2` | How much of the outcome the judge can explain (1 = all of it) | Rises, then levels off |
-| `stalled` | Share of games that hit the 200-turn limit | Close to zero |
+| `turns` | Average game length at the largest table size | Settles well below 200; six-player games take about 75 |
+| `stalled` | Share of games at that size that hit the 200-turn limit | Close to zero |
 | `kl` | How far the policy moved in one update | Small and steady; spikes mean the learning rate is too high |
 
 ## Project layout

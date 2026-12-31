@@ -53,9 +53,13 @@ def _step(states, actions, rewards, done, min_players, max_players):
         g.step(s, actions[e])
         done[e] = s[g.PHASE] == g.P_OVER
         if done[e]:
-            # Zero-sum: the winner takes 1, split evenly between the losers.
+            # The winner takes 1, paid for evenly by the losers. If the turn limit ended
+            # the game, everyone loses: when the leader on coins still got the prize,
+            # big tables learned to steal in circles and wait for the clock.
+            finished = g.players_alive(s) == 1
             for p in range(s[g.N]):
-                rewards[e, p] = 1.0 if p == s[g.WINNER] else -1.0 / (s[g.N] - 1)
+                won = finished and p == s[g.WINNER]
+                rewards[e, p] = 1.0 if won else -1.0 / (s[g.N] - 1)
             _reset(states, e, min_players, max_players)
 
 
