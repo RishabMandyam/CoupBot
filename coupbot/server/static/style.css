@@ -258,6 +258,7 @@ body:has(.lobby), body:has(.review) { background: #1f2a4c url("art/hall.png") 50
 .spotlight.two .spot#counter { display: block; }
 .spot:empty { height: calc(7rem * 60 / 44); background: repeating-linear-gradient(90deg, #0b0f1e40 0 8px, transparent 8px 16px) top / 100% 4px no-repeat, repeating-linear-gradient(90deg, #0b0f1e40 0 8px, transparent 8px 16px) bottom / 100% 4px no-repeat, repeating-linear-gradient(0deg, #0b0f1e40 0 8px, transparent 8px 16px) left / 4px 100% no-repeat, repeating-linear-gradient(0deg, #0b0f1e40 0 8px, transparent 8px 16px) right / 4px 100% no-repeat; }
 .spot .card { --w: 7rem; }
+.spot small { margin-inline: -1rem; white-space: nowrap; }
 .played { position: relative; }
 .played.coming { visibility: hidden; }
 .played.fallen { filter: grayscale(1) brightness(0.55); translate: 0 8px; }
@@ -298,7 +299,7 @@ body:has(.lobby), body:has(.review) { background: #1f2a4c url("art/hall.png") 50
 .prompt { display: grid; gap: 0.6rem; animation: rise 0.18s steps(3); }
 @keyframes rise { from { translate: 0 12px; } }
 .prompt h3 { font-size: 1.5rem; }
-.actions { display: grid; grid-template-columns: repeat(auto-fill, minmax(11.5rem, 1fr)); gap: 0.85rem; }
+.actions { display: grid; grid-template-columns: repeat(auto-fill, minmax(11.25rem, 1fr)); gap: 0.85rem; }
 .actions.few { grid-template-columns: repeat(auto-fill, minmax(15rem, 1fr)); }
 .action { --line: var(--ink); display: grid; grid-template-columns: 2.5rem 1fr auto; align-items: center; min-height: 3rem; padding: 0; border: 0; background: var(--cream); color: var(--ink); text-align: left; box-shadow: var(--step), inset 0 calc(-1 * var(--p)) 0 #0b0f1e33; }
 .action:hover:not(:disabled) { --line: var(--gold); background: #fff; }
@@ -440,7 +441,13 @@ td svg { display: inline-block; width: 1.6rem; padding: 0.2rem; vertical-align: 
   .rivals.n5 .rival { width: 8.2rem; }
   .spread .card { margin-left: min(0rem, (10rem - var(--n) * 3.5rem) / max(var(--n), 1)); }
 }
-@media (max-width: 64rem) {
+@media (max-width: 84rem) {
+  .me { height: 15.4rem; }
+  .seat .card { --w: 5.4rem; }
+  .actions { gap: 0.7rem; }
+  .action { min-height: 2.75rem; }
+}
+@media (max-width: 72rem) {
   .game { height: auto; min-height: 100dvh; grid-template: auto 32rem auto 1fr / minmax(0, 1fr); grid-template-areas: "bar" "table" "me" "log"; }
   .me { height: auto; min-height: 14.6rem; }
   .log { border-left: 0; border-top: var(--p) solid var(--ink); }
@@ -495,7 +502,6 @@ td svg { display: inline-block; width: 1.6rem; padding: 0.2rem; vertical-align: 
   .spot { width: 5rem; }
   .spot:empty { height: calc(5rem * 60 / 44); }
   .spot .card { --w: 5rem; }
-  .spot small { margin-inline: -1rem; }
   .spotlight.two .spot, .spotlight.two .card { width: 4.2rem; }
   .spotlight.two .card { --w: 4.2rem; }
   .stamp { font-size: 1.5rem; padding-inline: 0.45rem; }
