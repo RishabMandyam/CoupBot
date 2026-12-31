@@ -1,0 +1,243 @@
+# CoupBot
+
+A bot that taught itself to play the bluffing card game [Coup](https://en.wikipedia.org/wiki/Coup_(card_game)), and a web table where you and your friends can try to beat it.
+
+It was given the rules and nothing else: no strategy, no example games. It learned when to lie, when to call a lie and when to keep quiet by playing millions of games, mostly against itself.
+
+![A game in progress: three bots across a green table, with the deck, the treasury and the discarded cards in the middle and a log of every turn on the right.](docs/table.png)
+
+**Contents:** [Play](#play) · [Play with friends](#play-with-friends) · [The rules used here](#the-rules-used-here) · [How strong is it?](#how-strong-is-it) · [How it learns](#how-it-learns) · [Train your own](#train-your-own) · [Project layout](#project-layout) · [Tests](#tests) · [Limitations](#limitations)
+
+## Play
+
+You need Python 3.10 or newer.
+
+```bash
+git clone https://github.com/RishabMandyam/CoupBot.git
+cd CoupBot
+python3 -m venv .venv
+source .venv/bin/activate        # on Windows: .venv\Scripts\activate
+pip install -e .
+python -m coupbot.play
+```
+
+Your browser opens at `http://localhost:8000`. Choose one to five bots and press **Deal me in**.
+
+The trained bot is included, so there is nothing to train first. Playing does not need PyTorch or a graphics card.
+
+**Follow the action.** Moves are played out one at a time: claimed cards land in the middle, a challenge brings both players face to face before the card is turned over, and lost cards shatter on their way to the discards. **Speed** in the top bar makes this slower or faster, and the log on the right keeps the whole story, one block per turn. The speaker button turns on sound effects. If your system asks for reduced motion, the cards stay put.
+
+**Want a coach?** When you are the only human at the table, turn on **Advice** in the top bar. Every button then shows how often the bot would make that move in your place, going only by what you can see. With more than one human the option disappears, because it would be cheating.
+
+**See how it played out.** When a game ends, you can look behind the curtain:
+
+- the cards everyone started with, and how often each player claimed, bluffed, got caught and challenged
+- a chart of who was ahead after each turn
+- every turn with the truth beside each claim, and what was put back in an exchange
+- the moves where the bot, in your seat, would almost never have done what you did
+
+![The review of a finished game: starting hands, a chart of each player's chance of winning, and the turns with every bluff marked.](docs/review.png)
+
+**Use your own cards.** Put photos of your Coup cards in [`my-cards/`](my-cards/README.md) and the table shows them instead of the built-in characters, turned into pixel art to match the rest. Git ignores them, so they stay on your computer.
+
+## Play with friends
+
+Up to six players share a table, in any mix of people and bots.
+
+**On the same Wi-Fi**
+
+```bash
+python -m coupbot.play --share
+```
+
+Press **Open a table**, then send your friends the link shown there, or read out the four-letter code. They need only a browser, and phones work well. If the link does not open for them, your computer's firewall is probably blocking incoming connections for Python.
+
+**Over the internet**
+
+Your computer needs a public address. A tunnel gives it a temporary one, for example with [cloudflared](https://developers.cloudflare.com/cloudflare-one/connections/connect-networks/do-more-with-tunnels/trycloudflare/):
+
+```bash
+python -m coupbot.play --no-browser
+cloudflared tunnel --url http://localhost:8000     # in a second terminal
+```
+
+Open the address it prints yourself as well, and create the table there, so the link you share is the public one. There are no accounts: anyone who has the address can open a table while the tunnel is running.
+
+**Good to know**
+
+- Everyone who may challenge is asked at the same time, so big tables stay quick.
+- If someone reloads the page or loses signal, their seat and cards are kept. After 30 seconds away, a bot plays for them until they return.
+- Someone who arrives mid-game can watch, and is dealt in next round.
+- The server sends each browser only what that player may see. Nobody can find your cards in the page source.
+
+## The rules used here
+
+These are the standard rules for two to six players, without expansions.
+
+| Role | Claim it to | Blocks |
+|---|---|---|
+| Duke | Take 3 coins | Foreign aid |
+| Assassin | Pay 3 coins to make a rival lose a card | |
+| Captain | Steal 2 coins from a rival | Stealing |
+| Ambassador | Draw 2 cards and put 2 back | Stealing |
+| Contessa | | Assassination |
+
+Anyone can also take income (1 coin), take foreign aid (2 coins, any Duke can block) or launch a coup (7 coins, a rival loses a card, no defence). With 10 or more coins a coup is compulsory.
+
+Groups play the details differently, so here is what happens at this table:
+
+- **Several people want to challenge:** the first one clockwise from the player making the claim does it.
+- **Caught bluffing an Assassin:** you lose a card but get your 3 coins back. If a Contessa blocks you instead, the coins are gone.
+- **Wrongly challenging an Assassin aimed at you:** you lose a card, and may still claim the Contessa to save the other.
+- **Two players:** whoever goes first starts with 1 coin instead of 2.
+- **Next game:** the last winner goes first.
+- **Never-ending games:** after 200 turns, the player with the most cards wins, then the most coins. This hardly ever happens.
+- **Stealing from someone with no coins** is not offered, since it would do nothing.
+
+## How strong is it?
+
+Two kinds of test, one flattering and one not.
+
+**Against scripted players.** One seat goes to the bot and all the others to the same kind of opponent. The bottom row is what a player of equal strength would win.
+
+| Opponents | 2 players | 3 | 4 | 5 | 6 |
+|---|---|---|---|---|---|
+| *Honest*: never bluffs, challenges only certain lies | 83% | 77% | 65% | 54% | 40% |
+| *Hustler*: bluffs a lot, challenges on a whim | 77% | 68% | 64% | 62% | 59% |
+| *Calculator*: bluffs a lot, counts cards before challenging | 79% | 67% | 60% | 58% | 53% |
+| *Random* moves | 83% | 79% | 79% | 83% | 84% |
+| **Even odds** | 50% | 33% | 25% | 20% | 17% |
+
+![Win rates during training at two, four and six players. All climb steadily, fastest in the first 100 million decisions, and level off above even odds.](docs/training.png)
+
+**Against an opponent built to beat it.** An *exploiter* is a second network whose only goal is to find this bot's weak spots, while the bot stands still. After 40 million decisions of practice it wins **66%** of two-player games. At four players, where 25% is even, it wins **32%** after 25 million.
+
+So the bot is strong, but not unbeatable: it has habits, and an opponent with endless patience can learn them. You would need tens of thousands of games to do the same. [The guide](docs/how-it-learns.md#10-how-good-is-it-really) explains why this is the test that matters.
+
+## How it learns
+
+The bot is a small neural network. It receives a list of numbers describing what one player can see and returns a probability for each of 30 possible moves. Training repeats three steps:
+
+```mermaid
+flowchart LR
+    A["<b>Play</b><br/>4,096 games at once,<br/>mostly against itself"] --> B["<b>Judge</b><br/>A second network estimates how much<br/>better or worse each move made things"]
+    B --> C["<b>Improve</b><br/>Good surprises become more likely,<br/>bad ones less"]
+    C --> A
+```
+
+The algorithm is **PPO**, the same family used for robots and language models. Coup needs four things on top:
+
+- **Staying unpredictable.** A player who bluffs in a pattern gets caught. The bot earns a small bonus for keeping its options open (*entropy*), which shrinks as training goes on and is smaller at bigger tables.
+- **A judge that sees everything.** During training only, the judging network sees all the cards, which makes its verdicts less noisy. The playing network never does, so the finished bot cannot cheat.
+- **Varied company.** At about 40% of training tables, some seats go to scripted players with random personalities, or to earlier versions of the bot. Otherwise it would expect everyone to think like itself.
+- **Memory for habits.** It tracks who has been caught bluffing, who was proven honest and who likes to challenge.
+
+**[docs/how-it-learns.md](docs/how-it-learns.md)** explains every idea from the ground up, points to the code for each and suggests experiments. Start there if you are here to learn reinforcement learning.
+
+## Train your own
+
+```bash
+pip install -e ".[train]"
+python -m coupbot.train --name mine --millions 300
+```
+
+300 million decisions take about 47 minutes on an M1 Pro MacBook. Training uses an Apple or NVIDIA graphics chip if there is one. For a first look, `--millions 10` finishes in a couple of minutes.
+
+Progress is written to `runs/mine/`:
+
+| File | Contents |
+|---|---|
+| `policy.npz` | The bot so far, updated as it trains |
+| `policy-critic.npz` | The judge, used for resuming and for the chart in the review |
+| `log.csv` | Win rates against the scripted players, plus training health (see below) |
+
+```bash
+# Play against your bot
+COUPBOT_MODEL=runs/mine/policy.npz python -m coupbot.play
+
+# Measure it against the scripted players, or against another bot
+python -m coupbot.evaluate runs/mine/policy.npz
+python -m coupbot.evaluate runs/mine/policy.npz --versus models/coupbot.npz
+
+# Draw its learning curves
+python -m coupbot.plot runs/mine/log.csv curves.png
+
+# Train an opponent whose only goal is to beat it
+python -m coupbot.train --name exploiter --against runs/mine/policy.npz --players 2 2 --millions 60
+```
+
+The options most worth playing with:
+
+| Option | Default | What it does |
+|---|---|---|
+| `--millions` | 300 | How many decisions to learn from |
+| `--players MIN MAX` | 2 6 | Table sizes to train on |
+| `--entropy START END` | 0.05 0.003 | Bonus for unpredictability, at the start and at the end |
+| `--crowd` | 0.25 | Share of tables with scripted guests |
+| `--old-selves` | 0.15 | Share of tables with earlier versions of the bot |
+| `--resume` | | Continue from a saved bot instead of from scratch |
+| `--rivals` | | Saved bots to invite as guests, such as exploiters |
+| `--turn-cost` | 0.005 | Small price per turn, so games do not stall |
+| `--epochs` | 2 | Passes over each batch of games |
+| `--lr`, `--lr-end` | 5e-4, 5e-5 | Learning rate, at the start and at the end |
+| `--width`, `--depth` | 384, 3 | Size of the networks |
+
+What the training-health columns mean:
+
+| Column | Meaning | Healthy sign |
+|---|---|---|
+| `entropy` | How spread out the bot's choices are | Falls slowly and stays above zero |
+| `critic_r2` | How much of the outcome the judge can explain (1 = all of it) | Rises, then levels off |
+| `stalled` | Share of games that hit the 200-turn limit | Close to zero |
+| `kl` | How far the policy moved in one update | Small and steady; spikes mean the learning rate is too high |
+
+## Project layout
+
+```
+coupbot/
+  engine.py      The rules, as a fast state machine
+  features.py    What a player can see, as numbers
+  vecenv.py      Thousands of games stepped together
+  model.py       The networks, and a NumPy version for playing
+  train.py       Self-play training
+  scripted.py    Hand-written players with adjustable personalities
+  evaluate.py    Win rates against other players
+  plot.py        Learning curves
+  play.py        Starts the web table
+  server/        Rooms, WebSockets and the page itself
+docs/            The guided tour of the learning method
+models/          The trained bot and its judge
+my-cards/        Photos of your own cards (optional)
+tools/           Draws the pixel art
+tests/
+```
+
+Three design choices explain most of the code:
+
+- **A game is one flat row of integers.** That allows thousands of games in a single array and lets [Numba](https://numba.pydata.org) compile the rules, for millions of moves per second on one core. The web server runs the same file as plain Python, so there is only one version of the rules.
+- **Seats are relative.** The network always sees itself first and the others clockwise, so one network can play any chair at any table size.
+- **The server sends whole pictures, not changes.** After every move each browser receives everything its player may see. Reconnecting is then the same as connecting.
+
+## Tests
+
+```bash
+pip install -e ".[dev]"
+pytest
+```
+
+They cover the rules, including the awkward corners such as losing two cards to one Assassin. Thousands of random games check that no card is ever created or lost, and that the game log accounts for every coin. Whole games are checked for leaks: no hidden card, bluff or review reaches another player's browser before the game is over. One test re-deals every hidden card and confirms that the bot's view does not change, which is the proof that it does not cheat. Another confirms that training and the web server describe a game to the bot in exactly the same way. Others play complete games through the real web protocol.
+
+## Limitations
+
+- **It forgets you between games.** The bot adapts to your habits within a game, then starts afresh.
+- **At tables of three or more, no strategy is unbeatable.** Two players can gang up on a third, on purpose or by accident.
+- **It cannot read faces.** It goes by what people do, not by how they do it.
+- **Tables live in memory.** Restarting the server ends the games in progress.
+
+## Credits
+
+Coup was designed by Rikki Tahta. This is an unofficial fan project made to learn about reinforcement learning; it is not affiliated with the game's publishers and does not include their artwork.
+
+The pixel art is original and drawn by code: [`tools/draw_art.py`](tools/draw_art.py) produces every card, courtier and castle wall. Each role wears the colour it has in the printed game, so the cards are easy to match. To redraw them, run `pip install pillow` and `python tools/draw_art.py`.
+
+The typefaces are [Jacquard 24](https://fonts.google.com/specimen/Jacquard+24) and [Jersey 15](https://fonts.google.com/specimen/Jersey+15) by the Soft Type Project Authors, under the [SIL Open Font License](coupbot/server/static/fonts/OFL.txt).
