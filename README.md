@@ -180,7 +180,9 @@ The curves below show the first 300 million of the classic bot's 750 million dec
 | 2 players, after 40 million decisions | 64% | 59% | 50% |
 | 4 players, after 25 million decisions | 29% | 32% | 25% |
 
-So the bots are strong, but not unbeatable: they have habits, and an opponent with endless patience can learn them. It took these exploiters over a million games, so you are unlikely to do the same. [The guide](docs/how-it-learns.md#10-how-good-is-it-really) explains why this is the test that matters.
+In a 200,000-game head-to-head test, the trained copy won **128,155 games (64.08%)** against the classic bot. It bluffed on 50.8% of its role claims, compared with 34.1% for the original. It challenged 12.5% of the original’s claims. The original challenged 20.7% of the copy’s.
+
+These rates include both actions and blocks and are specific to this matchup. The test used ten seeds (100 through 109), 20,000 games each, with the copy in each seat equally often. [The guide](docs/how-it-learns.md#10-how-good-is-it-really) explains why this is the test that matters.
 
 ## How it learns
 
