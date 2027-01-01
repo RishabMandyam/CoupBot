@@ -3,17 +3,10 @@
 
 import { reveal } from "./fx.js";
 import { play } from "./sound.js";
-import { addOwnCard, button, card, h, icon, ROLES, toast } from "./ui.js";
+import { addOwnCard, button, card, h, toast } from "./ui.js";
+import { describeGame, gamePicker, lineup } from "./games.js";
 import { closeTable, openTable, receive, retry } from "./table.js";
 import { openReview } from "./review.js";
-
-const RULES = [
-  ["Take 3 coins", "Foreign aid"],
-  ["Pay 3 coins: a rival loses a card", "Nothing"],
-  ["Steal 2 coins from a rival", "Stealing"],
-  ["Draw 2 cards, put 2 back", "Stealing"],
-  ["Nothing", "Assassination"],
-];
 
 const app = document.getElementById("app");
 const store = {
@@ -26,6 +19,7 @@ let view = null;
 let code = null;
 let shareOrigin = null;
 let screen = "home"; // home, lobby, table or review
+let parade = null; // the timer that shows off surprise cards on the title screen
 
 // --- Screens ------------------------------------------------------------------
 function nameField() {
@@ -51,11 +45,26 @@ function stepper(value, min, max, unit, onchange) {
   return h("div", { class: "stepper" }, less, out, more);
 }
 
-async function createRoom() {
-  const response = await fetch("/api/rooms", { method: "POST" });
+async function createRoom(wanted) {
+  const response = await fetch("/api/rooms", { method: "POST", body: JSON.stringify(wanted) });
   const body = await response.json();
   if (!response.ok) throw new Error(body.error);
   return body.code;
+}
+
+/** Everything on screen takes on the look of the chosen game. */
+const dress = (game) => (document.body.dataset.game = game);
+
+/** The cards of a game fanned out. Places still open take turns showing what might fill them. */
+function fanOut(fan, game, cast) {
+  clearInterval(parade);
+  const places = lineup(game, cast);
+  const draw = (turn) => places.forEach((options, i) => {
+    if (turn === 0 || options.length > 1) fan.children[i].replaceChildren(card(options[turn % options.length], { cls: turn ? "turned" : "" }));
+  });
+  let turn = 0;
+  draw(0);
+  if (places.some((options) => options.length > 1)) parade = setInterval(() => (fan.isConnected ? draw(++turn) : clearInterval(parade)), 2000);
 }
 
 function showHome(joinCode = null) {
@@ -64,11 +73,26 @@ function showHome(joinCode = null) {
   reveal();
   const [field, saveName] = nameField();
   let bots = Number(store.get("bots")) || 1;
+  let game = store.get("game") === "expansion" ? "expansion" : "classic";
+  let cast = { money: store.get("money") || null, court: store.get("court") || null };
+  const fan = h("div", { class: "fan", "aria-hidden": "true" }, Array.from({ length: 5 }, () => h("div")));
+  const choice = h("section");
+  const pick = (nextGame, nextCast) => {
+    const focus = choice.contains(document.activeElement) ? [...choice.querySelectorAll("button, select")].indexOf(document.activeElement) : -1;
+    [game, cast] = [nextGame, nextCast];
+    store.set("game", game);
+    for (const place of ["money", "court"]) store.set(place, cast[place] ?? "");
+    dress(game);
+    fanOut(fan, game, cast);
+    choice.replaceChildren(h("h2", {}, "Choose a game"), gamePicker(game, cast, pick));
+    choice.querySelectorAll("button, select")[focus]?.focus();
+  };
+  pick(game, cast);
 
   const open = (then) => async () => {
     saveName();
     try {
-      code = await createRoom();
+      code = await createRoom({ game, cast });
       history.pushState(null, "", "/r/" + code);
       connect(then);
     } catch (error) {
@@ -89,6 +113,7 @@ function showHome(joinCode = null) {
     ? h("form", { class: "choices", onsubmit: (e) => { e.preventDefault(); join(joinCode); } },
         h("section", {}, h("h2", {}, `Join table ${joinCode}`), field, h("button", { class: "btn solid" }, "Take a seat")))
     : h("div", { class: "choices" },
+        choice,
         field,
         h("section", {},
           h("h2", {}, "Play the bot"),
@@ -105,7 +130,7 @@ function showHome(joinCode = null) {
     h("div", { class: "title" },
       h("h1", {}, "CoupBot"),
       h("p", { class: "intro" }, "Bluff against a bot that taught itself to play Coup by playing itself millions of times."),
-      h("div", { class: "fan", "aria-hidden": "true" }, ROLES.map((_, r) => card(r)))),
+      fan),
     choices));
 }
 
@@ -125,16 +150,18 @@ function showLobby() {
       : h("p", { class: "muted" }, "Only this computer can join. To let friends in, stop the server and start it again with --share."),
     h("ul", { class: "members" }, view.members.map((m) => h("li", {}, m.name, h("span", { class: "note" }, m.me ? "you" : m.bot ? "bot" : m.here ? "" : "away")))),
     view.host
-      ? [h("div", { class: "row" }, h("span", {}, "Bots at the table"), stepper(bots, 0, 6 - people, "bot", (count) => send({ type: "bots", count }))),
+      ? [gamePicker(view.game, view.cast, (game, cast) => send({ type: "game", game, cast })),
+         h("div", { class: "row" }, h("span", {}, "Bots at the table"), stepper(bots, 0, 6 - people, "bot", (count) => send({ type: "bots", count }))),
          h("div", { class: "row start" }, button("Start the game", () => send({ type: "start" }), "solid", { disabled: view.members.length < 2 }), button("Leave", leave, "plain"))]
-      : [h("p", { class: "muted" }, "Waiting for the host to start."), h("div", {}, button("Leave", leave, "plain"))]));
+      : [h("p", {}, describeGame(view.game, view.cast)), h("p", { class: "muted" }, "Waiting for the host to start."), h("div", {}, button("Leave", leave, "plain"))]));
 }
 
 function show(next) {
   // These pages are read fresh on every visit, but a running server keeps its old code.
-  if (next.game === undefined) return toast("CoupBot has been updated. Stop the server with Ctrl-C, start it again, then reload this page.", true);
+  if (next.round === undefined) return toast("CoupBot has been updated. Stop the server with Ctrl-C, start it again, then reload this page.", true);
   const before = view;
   view = next;
+  dress(view.game);
   if (view.phase === "lobby") {
     if (screen === "table") closeTable();
     if (screen !== "lobby") reveal();
@@ -142,7 +169,7 @@ function show(next) {
     return showLobby();
   }
   // Stay on the review while others decide, but follow them into a new game.
-  if (screen === "review" && before?.game === view.game && view.phase === "over") return;
+  if (screen === "review" && before?.round === view.round && view.phase === "over") return;
   if (screen !== "table") {
     screen = "table";
     reveal();
@@ -221,8 +248,6 @@ function route() {
   else showHome(code);
 }
 
-document.getElementById("rules-roles").append(...ROLES.map((role, r) =>
-  h("tr", {}, h("td", { "data-role": r }, icon("role-" + r), role), h("td", {}, RULES[r][0]), h("td", {}, RULES[r][1]))));
 window.addEventListener("popstate", route);
 document.addEventListener("click", (e) => e.target.closest("button") && play("click"));
 fetch("/api/share").then((r) => r.json()).then((r) => { shareOrigin = r.origin; if (view?.phase === "lobby") showLobby(); }).catch(() => {});

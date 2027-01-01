@@ -89,16 +89,32 @@ function chart(view, say, turns) {
 }
 
 /** What the bot would have done, as words that follow "The bot would have". */
-function instead(best, view, say) {
+function instead(best, move, view, say) {
   const target = best.target == null ? "" : say.name(best.target);
+  const the = best.role == null ? "" : `the ${ROLES[best.role]}`;
+  const [money, court] = [view.roles[0], view.roles[3]].map((r) => ROLES[r]);
   return {
-    income: "taken income", foreign_aid: "asked for foreign aid", tax: "claimed the Duke for tax", exchange: "claimed the Ambassador to swap cards",
-    steal: `claimed the Captain to steal from ${target}`, assassinate: `sent an Assassin after ${target}`, coup: `launched a coup against ${target}`,
-    pass: "let it go", challenge: "challenged", block: `blocked as ${ROLES[best.role]}`, give_up: `given up the ${ROLES[best.role]}`,
+    income: "taken income", foreign_aid: "asked for foreign aid", coup: `launched a coup against ${target}`,
+    tax: `claimed the ${money} for tax`, gamble: `claimed the ${money} to gamble`, cooperate: `claimed the ${money} and given ${target} a coin`,
+    exchange: `claimed the ${court} to swap cards`, examine: `claimed the ${court} to look at one of ${whose(target)} cards`, disorder: `claimed the ${court} to mix up ${whose(target)} cards`, share: `claimed the ${court} to make everyone share`,
+    steal: `claimed the Captain to steal from ${target}`, assassinate: `sent an Assassin after ${target}`,
+    convert: "changed sides", convert_other: `converted ${target}`, embezzle: "embezzled the reserve",
+    pass: move.phase === "verdict" ? "let them keep it" : "let it go", challenge: "challenged", block: `blocked as ${the}`, replace: "made them swap it", give_coin: "given a coin", take: `kept ${the}`,
+    give_up: `${GIVING[move.phase] ?? "given up"} ${the}`,
   }[best.verb];
 }
 
-const did = (m) => ({ pass: "You let it go.", challenge: "You challenged.", block: `You blocked as ${ROLES[m.role]}.`, give_up: `You gave up the ${ROLES[m.role]}.` })[m.verb] ?? "";
+const whose = (name) => (name === "you" ? "your" : `${name}'s`);
+// What picking one of your cards meant at each moment.
+const GIVING = { exchange: "put back", show: "shown", hand_over: "handed over", deal_target: "dealt them", deal_deck: "returned", donate: "given", add: "added" };
+
+function did(m) {
+  const the = `the ${ROLES[m.role]}`;
+  return {
+    pass: m.phase === "verdict" ? "You let them keep it." : "You let it go.", challenge: "You challenged.", block: `You blocked as ${the}.`, replace: "You made them swap it.", give_coin: "You gave a coin.", take: `You kept ${the}.`,
+    give_up: { exchange: `You put back ${the}.`, show: `You showed ${the}.`, hand_over: `You handed over ${the}.`, deal_target: `You dealt them ${the}.`, deal_deck: `You returned ${the}.`, donate: `You gave ${the}.`, add: `You added ${the}.` }[m.phase] ?? `You gave up ${the}.`,
+  }[m.verb] ?? "";
+}
 
 function story(view, say, turns) {
   const { bluff, moves } = view.review;
@@ -124,14 +140,15 @@ function story(view, say, turns) {
   const holding = (p, turnNumber) => moves.find((m) => m.p === p && m.turn === turnNumber && m.bluff != null)?.hand;
   const truth = (e, turn) => {
     if (e.t === "exchanged") {
-      const back = moves.filter((m) => m.p === e.p && m.turn === view.log[turn.at].turn && m.verb === "give_up");
+      const back = moves.filter((m) => m.p === e.p && m.turn === view.log[turn.at].turn && m.phase === "exchange");
       return h("div", { class: "truth-row" }, h("span", { class: "held" }, "Put back ", back.map((m) => chip(m.role))));
     }
     if (bluff[e.i] == null) return null;
     const held = holding(e.p, view.log[turn.at].turn);
     const called = turn.events.some((x) => x.t === "challenge" && x.against === e.p && x.role === e.role);
+    const lie = e.denies ? "Lie" : "Bluff";
     return h("div", { class: "truth-row" },
-      h("span", { class: "tag " + (bluff[e.i] ? "false" : "true") }, bluff[e.i] ? "Bluff" : "True"),
+      h("span", { class: "tag " + (bluff[e.i] ? "false" : "true") }, bluff[e.i] ? lie : "True"),
       held && h("span", { class: "held" }, say.me(e.p) ? "You held " : "Held ", held.slice(0, 2).map((role) => chip(role))),
       bluff[e.i] && !called && h("span", { class: "muted" }, "Nobody called it"));
   };
@@ -141,7 +158,7 @@ function story(view, say, turns) {
     h("div", {},
       turn.events.map((e, k) => h("div", { class: `line ${e.t}` },
         h("p", { class: k === 0 || e.t === "act" ? "main" : "" }, say.tell(e)), truth(e, turn))),
-      advice.map((m) => h("div", { class: "coach" }, icon("bulb"), h("p", {}, did(m), ` The bot would have ${instead(m.best, view, say)} `, h("b", {}, `${percent(m.best.chance)} of the time`), ".")))));
+      advice.map((m) => h("div", { class: "coach" }, icon("bulb"), h("p", {}, did(m), ` The bot would have ${instead(m.best, m, view, say)} `, h("b", {}, `${percent(m.best.chance)} of the time`), ".")))));
   draw();
   return [tabs, list];
 }
