@@ -12,7 +12,7 @@ For Coup:
 |---|---|---|
 | Environment | The rules | [`engine.py`](../coupbot/engine.py) |
 | Observation | What one player may see, as a list of numbers | [`features.py`](../coupbot/features.py) |
-| Action | One of 30 moves: income, steal from the player two seats left, challenge, block as Duke... | `engine.legal_mask` |
+| Action | One of 30 moves (62 in the expansion): income, steal from the player two seats left, challenge, block as Duke... | `engine.legal_mask` |
 | Reward | +1 for winning; the losers split −1 between them | `vecenv._step` |
 | Policy | A neural network: observation in, a probability for each action out | [`model.py`](../coupbot/model.py) |
 
@@ -118,6 +118,27 @@ python -m coupbot.train --name exploiter --against models/coupbot.npz --players 
 ```
 
 Compare attackers only when they had equal practice. The first finished version of this bot lost 67% of its games to an exploiter with 40 million decisions of training. The current version loses 64% to the same attack: a real gain, but a small one. The latest results are in the [README](../README.md#how-strong-is-it).
+
+## 11. A second game for the same learner
+
+The expansion has its own bot, and it shows which parts of this project are about Coup and which are about learning. Self-play, the advantage calculation, the peeking critic, PPO and the entropy bonus did not change by a single line. A new game needs only four things, collected in [`games.py`](../coupbot/games.py):
+
+| Needed | Expansion's version |
+|---|---|
+| The rules | [`expansion/engine.py`](../coupbot/expansion/engine.py) |
+| What a player can see | [`expansion/features.py`](../coupbot/expansion/features.py) |
+| Scripted players to meet | [`expansion/scripted.py`](../coupbot/expansion/scripted.py) |
+| Many games at once | [`expansion/vecenv.py`](../coupbot/expansion/vecenv.py) |
+
+Three of its problems are worth knowing about.
+
+**Twelve games in one.** Three cards can stand in for the Duke and four for the Ambassador, which makes twelve line-ups. Twelve separate bots would each get a twelfth of the practice and would have to discover bluffing twelve times. Instead there is one bot, whose observation says which cards are in play, and every new game draws a line-up at random. What it learns about the Captain in one line-up helps in the other eleven. This is called **multi-task** or **conditioned** learning.
+
+**Knowing what others know.** In the classic game, only your own cards are secret. In the expansion, the Inquisitor sees one of yours, the Jester and the Socialist send cards round the table, and now it matters *who knows what*. The engine keeps a small table of it: for each player, which cards they have seen in each other hand. An entry says "sure" until that hand changes, and "maybe" after that. Each player's observation contains only their own row, plus which of their own cards somebody has seen. That second part is fair, because they were there when it happened, and it is useful: bluffing a card somebody knows you lack is a poor idea.
+
+Bookkeeping like this goes wrong quietly. `tests/test_expansion.py` plays thousands of random games and checks after every move that whatever the table calls "sure" is really true, and that nothing a player should not know changes what they see.
+
+**Enemies by appointment.** You can only attack the other side, and sides can be bought. So the same rival is a target one turn and untouchable the next. Nothing special was needed here: the list of legal moves changes, and the observation says who is on which side. The bot works out for itself what a change of sides is worth.
 
 ## Experiments to try
 
