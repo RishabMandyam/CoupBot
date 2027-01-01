@@ -181,6 +181,10 @@ label { display: grid; gap: 0.3rem; }
 .choices > label { grid-template-columns: 1fr 12.5rem; align-items: center; }
 .choices section + section { padding-top: 1.4rem; border-top: var(--p) solid var(--stone-lit); }
 .choices .btn.solid { animation: beckon 1.2s steps(1) infinite; }
+.solo .stepper output { min-width: 3.2rem; }
+.solo footer { padding-top: 1rem; border-top: var(--p) solid var(--stone-lit); color: var(--mist); }
+.solo footer a { color: var(--gold); text-underline-offset: 0.22em; }
+.solo footer a:hover { color: var(--cream); }
 @keyframes beckon { 50% { filter: brightness(1.15); } }
 .join-row { display: flex; gap: 0.3rem; }
 .join-row input { text-transform: uppercase; letter-spacing: 0.15em; }
@@ -492,6 +496,13 @@ dialog h2 { font-size: 2.8rem; }
 dialog strong { color: #8f1a2c; }
 dialog > * + * { margin-top: 0.9rem; }
 dialog :focus-visible { outline-color: var(--ink); }
+.loading { --line: var(--gold); max-width: 25rem; color: var(--cream); background: var(--stone); }
+.loading h2 { display: flex; align-items: center; gap: 0.7rem; font-size: 2.3rem; }
+.loading .money { flex: none; width: 2rem; animation: spin 1s steps(1) infinite; }
+.loading .track { background: var(--ink); padding: var(--p); }
+.loading .track div { height: 0.75rem; background: var(--gold); transform: scaleX(0); transform-origin: left; transition: transform 0.3s ease-out; }
+.loading > .btn { margin-top: 1rem; }
+.loading :focus-visible { outline-color: var(--gold); }
 .table-scroll { overflow-x: auto; }
 table { width: 100%; border-collapse: collapse; }
 th, td { padding: 0.35rem 0.75rem 0.4rem 0; text-align: left; vertical-align: top; border-bottom: 2px solid #0b0f1e33; }
@@ -648,6 +659,24 @@ td svg { display: inline-block; width: 1.6rem; padding: 0.2rem; vertical-align: 
   [data-game="expansion"] .actions:not(.few) .action .truth { grid-column: 3; grid-row: 2; justify-self: end; align-self: end; margin: 0 0.35rem 0.3rem 0; font-size: 0.95rem; }
   [data-game="expansion"] .actions:not(.few) .action .advice { grid-column: 3; grid-row: 1; justify-self: end; align-self: start; padding-right: 0.35rem; font-size: 1rem; }
   [data-game="expansion"] .actions:not(.few) .action:not(:has(.advice)) .truth, [data-game="expansion"] .actions:not(.few) .action:not(:has(.truth)) .advice { grid-row: 1 / span 2; align-self: center; }
+}
+/* Keep the public game picker beside the castle on small tablets. */
+@media (min-width: 46.01rem) and (max-width: 56rem) {
+  .home:has(.solo) { gap: 2rem; grid-template-columns: minmax(0, 1fr) 22rem; }
+  .home:has(.solo) .fan { gap: 0.3rem; }
+  .home:has(.solo) .fan .card { --w: min(8.6vw, calc((100vw - 28.2rem) / 5)); }
+  .solo { padding: 1.15rem; }
+}
+@media (max-width: 24rem) {
+  .solo { padding: 1rem; gap: 1rem; }
+  .solo .game-choice { padding-inline: 0.45rem; }
+  .solo .game-choice b { font-size: 1.6rem; }
+  .solo .cast label, .solo > label { grid-template-columns: 1fr 9rem; }
+  .solo footer { font-size: 1rem; }
+}
+@media (max-width: 22.5rem) {
+  .solo .row:has(.stepper) { flex-direction: column; align-items: stretch; }
+  .solo .stepper { justify-content: space-between; }
 }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; }

@@ -9,12 +9,15 @@ import { closeTable, openTable, receive, retry } from "./table.js";
 import { openReview } from "./review.js";
 
 const app = document.getElementById("app");
+// The static build runs the same table in a dedicated worker, with no server.
+const solo = !!document.querySelector('meta[name="coupbot-mode"][content="solo"]');
 const store = {
   get: (k) => { try { return localStorage.getItem("coupbot:" + k); } catch { return null; } },
   set: (k, v) => { try { localStorage.setItem("coupbot:" + k, v); } catch { /* private window */ } },
 };
 
 let socket = null;
+let worker = null;
 let view = null;
 let code = null;
 let shareOrigin = null;
@@ -23,7 +26,7 @@ let parade = null; // the timer that shows off surprise cards on the title scree
 
 // --- Screens ------------------------------------------------------------------
 function nameField() {
-  const input = h("input", { type: "text", id: "name", maxlength: 16, autocomplete: "nickname", value: store.get("name") || "" });
+  const input = h("input", { type: "text", id: "name", maxlength: 16, autocomplete: "nickname", placeholder: solo && "Guest", value: store.get("name") || "" });
   return [h("label", { for: "name" }, "Your name", input), () => {
     const value = input.value.trim() || "Guest";
     store.set("name", value);
@@ -90,7 +93,8 @@ function showHome(joinCode = null) {
   pick(game, cast);
 
   const open = (then) => async () => {
-    saveName();
+    const name = saveName();
+    if (solo) return startSolo({ game, cast, name, count: bots });
     try {
       code = await createRoom({ game, cast });
       history.pushState(null, "", "/r/" + code);
@@ -112,7 +116,7 @@ function showHome(joinCode = null) {
   const choices = joinCode
     ? h("form", { class: "choices", onsubmit: (e) => { e.preventDefault(); join(joinCode); } },
         h("section", {}, h("h2", {}, `Join table ${joinCode}`), field, h("button", { class: "btn solid" }, "Take a seat")))
-    : h("div", { class: "choices" },
+    : h("div", { class: solo ? "choices solo" : "choices" },
         choice,
         field,
         h("section", {},
@@ -120,7 +124,9 @@ function showHome(joinCode = null) {
           h("div", { class: "row" },
             stepper(bots, 1, 5, "bot", (v) => { bots = v; store.set("bots", v); }),
             button("Deal me in", open(() => { send({ type: "bots", count: bots }); send({ type: "start" }); }), "solid"))),
-        h("section", {},
+        solo ? h("footer", { class: "row" }, "Runs in your browser",
+          h("a", { href: "https://github.com/RishabMandyam/CoupBot", target: "_blank", rel: "noopener" }, "View on GitHub"))
+        : h("section", {},
           h("h2", {}, "Play with friends"),
           button("Open a table", open(() => send({ type: "bots", count: 1 }))),
           h("form", { class: "join-row", onsubmit: (e) => { e.preventDefault(); join(codeInput.value); } }, codeInput, h("button", { class: "btn" }, "Join"))));
@@ -129,7 +135,7 @@ function showHome(joinCode = null) {
     h("div", { class: "scene", "aria-hidden": "true" }, h("div", { class: "clouds" }), h("div", { class: "castle" }), h("div", { class: "ground" })),
     h("div", { class: "title" },
       h("h1", {}, "CoupBot"),
-      h("p", { class: "intro" }, "Bluff against a bot that taught itself to play Coup by playing itself millions of times."),
+      h("p", { class: "intro" }, solo ? "Can you outbluff a bot that taught itself to play Coup?" : "Bluff against a bot that taught itself to play Coup by playing itself millions of times."),
       fan),
     choices));
 }
@@ -189,17 +195,98 @@ function review() {
   });
 }
 
-// --- Talking to the server ------------------------------------------------------
-const send = (message) => socket?.readyState === WebSocket.OPEN && socket.send(JSON.stringify(message));
+// --- Solo play ----------------------------------------------------------------
+function stopSolo() {
+  worker?.terminate();
+  worker = null;
+}
+
+function startSolo(settings) {
+  const status = h("p", { role: "status" }, "Loading the game…");
+  const fill = h("div");
+  const dialog = h("dialog", { class: "loading", "aria-labelledby": "loading-title" },
+    h("h2", { id: "loading-title" }, h("span", { class: "money", "aria-hidden": "true" }), "Setting the table"),
+    h("div", { class: "track", "aria-hidden": "true" }, fill),
+    status,
+    h("p", { class: "muted" }, "The first game takes a little longer while your browser downloads the bot."),
+    button("Cancel", cancel));
+  document.body.append(dialog);
+  dialog.addEventListener("cancel", cancel);
+  dialog.showModal();
+
+  function dismiss() {
+    dialog.close();
+    dialog.remove();
+  }
+  function cancel() {
+    stopSolo();
+    dismiss();
+  }
+  function failed(message) {
+    const started = !!view;
+    if (started) leave();
+    else stopSolo();
+    dialog.replaceChildren(
+      h("h2", { id: "loading-title" }, started ? "Game interrupted" : "Table unavailable"),
+      h("p", { role: "alert" }, message || "Check your connection and try again in a browser that supports WebAssembly."),
+      h("div", { class: "row start" },
+        button(started ? "New game" : "Try again", () => { dismiss(); startSolo(settings); }, "solid"),
+        button("Back", cancel, "plain")));
+    if (!dialog.isConnected) {
+      document.body.append(dialog);
+      dialog.showModal();
+    }
+    dialog.querySelector("button").focus();
+  }
+
+  try {
+    const active = worker = new Worker("./worker.js", { type: "module" });
+    active.onerror = () => { if (worker === active) failed(); };
+    active.onmessage = ({ data }) => {
+      if (worker !== active) return;
+      if (data.type === "progress") {
+        status.textContent = data.message;
+        fill.style.transform = `scaleX(${data.progress})`;
+      } else if (data.type === "view") {
+        if (dialog.open) {
+          dismiss();
+          window.scrollTo(0, 0);
+        }
+        show(data);
+      } else if (data.type === "fatal" || data.type === "error" && !view) {
+        failed(data.message);
+      } else if (data.type === "error") {
+        toast(data.message);
+        retry();
+      }
+    };
+    active.postMessage({ type: "init", ...settings });
+  } catch {
+    failed();
+  }
+}
+
+// --- Talking to the table -----------------------------------------------------
+function send(message) {
+  if (solo) {
+    if (message.type === "lobby") return leave();
+    worker?.postMessage(message);
+  } else if (socket?.readyState === WebSocket.OPEN) {
+    socket.send(JSON.stringify(message));
+  }
+}
 
 function leave() {
-  send({ type: "leave" });
-  const old = socket;
-  socket = null;
-  old?.close();
+  if (solo) stopSolo();
+  else {
+    send({ type: "leave" });
+    const old = socket;
+    socket = null;
+    old?.close();
+    history.pushState(null, "", "/");
+  }
   view = code = null;
   closeTable();
-  history.pushState(null, "", "/");
   showHome();
 }
 
@@ -248,7 +335,10 @@ function route() {
   else showHome(code);
 }
 
-window.addEventListener("popstate", route);
 document.addEventListener("click", (e) => e.target.closest("button") && play("click"));
-fetch("/api/share").then((r) => r.json()).then((r) => { shareOrigin = r.origin; if (view?.phase === "lobby") showLobby(); }).catch(() => {});
-fetch("/api/cards").then((r) => r.json()).then((names) => Promise.all(names.map(addOwnCard))).catch(() => {}).finally(route);
+if (solo) showHome();
+else {
+  window.addEventListener("popstate", route);
+  fetch("/api/share").then((r) => r.json()).then((r) => { shareOrigin = r.origin; if (view?.phase === "lobby") showLobby(); }).catch(() => {});
+  fetch("/api/cards").then((r) => r.json()).then((names) => Promise.all(names.map(addOwnCard))).catch(() => {}).finally(route);
+}

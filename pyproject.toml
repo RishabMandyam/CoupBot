@@ -17,4 +17,4 @@ dev = ["pytest", "httpx", "numba", "pillow"]
 include = ["coupbot*"]
 
 [tool.pytest.ini_options]
-testpaths = ["tests"]
+testpaths = ["tests", "web"]

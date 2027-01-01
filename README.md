@@ -1,5 +1,7 @@
 # CoupBot
 
+**[Play CoupBot in your browser](https://rishabmandyam.github.io/CoupBot/)** · [How it learns](docs/how-it-learns.md)
+
 A bot that taught itself to play the bluffing card game [Coup](https://en.wikipedia.org/wiki/Coup_(card_game)), and a web table where you and your friends can try to beat it.
 
 There are two games to choose from, each with its own table and its own bot: **classic** Coup, and the **expansion** with two sides and five new characters.
@@ -12,7 +14,13 @@ Each bot was given the rules and nothing else: no strategy, no example games. Th
 
 ## Play
 
-You need Python 3.10 or newer.
+[Open the game](https://rishabmandyam.github.io/CoupBot/), choose **Classic** or **Expansion**, pick one to five bots and press **Deal me in**. No account or installation is needed. The first deal downloads the rules and the selected bot. They run in your browser, so refreshing ends the game.
+
+For a table with friends or your own card photos, [run the server locally](#run-the-server-locally). Only the host needs Python.
+
+### Run the server locally
+
+Use Python 3.10 or newer.
 
 ```bash
 git clone https://github.com/RishabMandyam/CoupBot.git
@@ -44,7 +52,7 @@ Both trained bots are included, so there is nothing to train first. Playing does
 
 ## Play with friends
 
-Up to six players share a table, in any mix of people and bots.
+The hosted game is for one person against bots. With the local server, up to six players share a table in any mix of people and bots.
 
 **On the same Wi-Fi**
 
@@ -276,7 +284,8 @@ coupbot/
 docs/            The guided tour of the learning method
 models/          The two trained bots and their judges
 my-cards/        Photos of your own cards (optional)
-tools/           Draws the pixel art
+web/             Packages the solo game for static hosting
+tools/           Draws the pixel art and publishes the site
 tests/
 ```
 
@@ -285,6 +294,14 @@ Three design choices explain most of the code:
 - **A game is one flat row of integers.** That allows thousands of games in a single array and lets [Numba](https://numba.pydata.org) compile the rules, for millions of moves per second on one core. The web server runs the same file as plain Python, so there is only one version of the rules.
 - **Seats are relative.** The network always sees itself first and the others clockwise, so one network can play any chair at any table size.
 - **The server sends whole pictures, not changes.** After every move each browser receives everything its player may see. Reconnecting is then the same as connecting.
+
+## Browser build
+
+The public game reuses the server’s rules, table, trained networks and review code. A Web Worker runs Python and NumPy using [Pyodide](https://pyodide.org/). The main thread handles the interface and animation. Only the selected game’s models load. The build includes the runtime and checks downloaded files against pinned hashes.
+
+Run `python3 web/build.py` with Python 3.10+ and curl, then `python3 -m http.server 8080 --directory runs/site` to try it at `http://localhost:8080/`. The build writes to `runs/site/` and keeps reusable downloads in `runs/site-deps/`. It excludes local card photos and training runs.
+
+To update the public game after committing changes, run `./tools/publish_pages.sh`. It rebuilds the site and pushes only that output to the `gh-pages` branch of `origin`. GitHub Pages serves that branch from its root.
 
 ## Tests
 
