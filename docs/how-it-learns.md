@@ -111,11 +111,14 @@ This is the question to be most careful about, because the obvious test is usele
 
 **Fixed opponents** show progress, but they are weak and predictable, and players like them were part of training.
 
-**An exploiter** is the serious test. Freeze the bot, then train a brand-new network whose only goal is to beat it. The exploiter gets unlimited practice against an opponent that never adapts. If it can only manage slightly over 50%, the bot has no weakness that this much training can find. That is evidence rather than proof: a better exploiter could always turn up something new.
+**An exploiter** is the serious test. Freeze the bot, then train a second network whose only goal is to beat it. The exploiter gets unlimited practice against an opponent that never adapts. If it can only manage slightly over 50%, the bot has no weakness that this much training can find. That is evidence rather than proof: a better exploiter could always turn up something new.
 
 ```bash
-python -m coupbot.train --name exploiter --against models/coupbot.npz --players 2 2 --millions 60
+python -m coupbot.train --name exploiter --against models/coupbot.npz --resume models/coupbot.npz \
+    --players 2 2 --millions 40 --entropy 0.01 0.001 --lr 2e-4
 ```
+
+`--resume` starts the exploiter as a copy of its victim, so it can play from the first minute and spends all its practice on finding weaknesses. It makes a sharper test: against the first version of this bot, a copy reached 67% where a brand-new network reached 60%.
 
 Compare attackers only when they had equal practice. The first finished version of this bot lost 67% of its games to an exploiter with 40 million decisions of training. The current version loses 64% to the same attack: a real gain, but a small one. The latest results are in the [README](../README.md#how-strong-is-it).
 
@@ -139,6 +142,16 @@ Three of its problems are worth knowing about.
 Bookkeeping like this goes wrong quietly. `tests/test_expansion.py` plays thousands of random games and checks after every move that whatever the table calls "sure" is really true, and that nothing a player should not know changes what they see.
 
 **Enemies by appointment.** You can only attack the other side, and sides can be bought. So the same rival is a target one turn and untouchable the next. Nothing special was needed here: the list of legal moves changes, and the observation says who is on which side. The bot works out for itself what a change of sides is worth.
+
+**What it made of the new rules.** Watching it play itself shows that the same network uses the expansion differently at different tables:
+
+| Share of its turns | 2 players | 4 players | 6 players |
+|---|---|---|---|
+| Changing its own side | 1% | 8% | 13% |
+| Changing someone else's | under 1% | 8% | 11% |
+| Embezzling | under 1% | 7% | 10% |
+
+With two players, sides are pointless: as soon as both are on the same one, nobody is protected. With six, changing sides decides who can attack whom, and every change pays into the reserve, which makes embezzling worthwhile. Nobody told it any of this.
 
 ## Experiments to try
 

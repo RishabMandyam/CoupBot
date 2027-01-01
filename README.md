@@ -2,11 +2,13 @@
 
 A bot that taught itself to play the bluffing card game [Coup](https://en.wikipedia.org/wiki/Coup_(card_game)), and a web table where you and your friends can try to beat it.
 
-It was given the rules and nothing else: no strategy, no example games. It learned when to lie, when to call a lie and when to keep quiet by playing millions of games, mostly against itself.
+There are two games to choose from, each with its own table and its own bot: **classic** Coup, and the **expansion** with two sides and five new characters.
+
+Each bot was given the rules and nothing else: no strategy, no example games. They learned when to lie, when to call a lie and when to keep quiet by playing millions of games, mostly against themselves.
 
 ![A game in progress: three bots across a green table, with the deck, the treasury and the discarded cards in the middle and a log of every turn on the right.](docs/table.png)
 
-**Contents:** [Play](#play) · [Play with friends](#play-with-friends) · [The rules used here](#the-rules-used-here) · [How strong is it?](#how-strong-is-it) · [How it learns](#how-it-learns) · [Train your own](#train-your-own) · [Project layout](#project-layout) · [Tests](#tests) · [Limitations](#limitations)
+**Contents:** [Play](#play) · [Play with friends](#play-with-friends) · [The rules used here](#the-rules-used-here) · [The expansion](#the-expansion) · [How strong is it?](#how-strong-is-it) · [How it learns](#how-it-learns) · [Train your own](#train-your-own) · [Project layout](#project-layout) · [Tests](#tests) · [Limitations](#limitations)
 
 ## Play
 
@@ -21,9 +23,9 @@ pip install -e .
 python -m coupbot.play
 ```
 
-Your browser opens at `http://localhost:8000`. Choose one to five bots and press **Deal me in**.
+Your browser opens at `http://localhost:8000`. Pick **Classic** or **Expansion**, choose one to five bots and press **Deal me in**.
 
-The trained bot is included, so there is nothing to train first. Playing does not need PyTorch or a graphics card.
+Both trained bots are included, so there is nothing to train first. Playing does not need PyTorch or a graphics card.
 
 **Follow the action.** Moves are played out one at a time: claimed cards land in the middle, a challenge brings both players face to face before the card is turned over, and lost cards shatter on their way to the discards. **Speed** in the top bar makes this slower or faster, and the log on the right keeps the whole story, one block per turn. The speaker button turns on sound effects. If your system asks for reduced motion, the cards stay put.
 
@@ -68,11 +70,12 @@ Open the address it prints yourself as well, and create the table there, so the 
 - Everyone who may challenge is asked at the same time, so big tables stay quick.
 - If someone reloads the page or loses signal, their seat and cards are kept. After 30 seconds away, a bot plays for them until they return.
 - Someone who arrives mid-game can watch, and is dealt in next round.
+- The host can switch between the two games in the lobby, between rounds.
 - The server sends each browser only what that player may see. Nobody can find your cards in the page source.
 
 ## The rules used here
 
-These are the standard rules for two to six players, without expansions.
+These are the standard rules for two to six players. [The expansion](#the-expansion) adds to them.
 
 | Role | Claim it to | Blocks |
 |---|---|---|
@@ -94,11 +97,49 @@ Groups play the details differently, so here is what happens at this table:
 - **Never-ending games:** after 200 turns, the player with the most cards wins, then the most coins. This hardly ever happens.
 - **Stealing from someone with no coins** is not offered, since it would do nothing.
 
+## The expansion
+
+![The expansion's table: a purple cloth at sunset, every player marked as a Loyalist or a Reformist, and a chest for the reserve beside the treasury.](docs/expansion.png)
+
+The second game combines the *Reformation* expansion with the promo characters. Everything above still holds, plus this:
+
+**Two sides.** Everyone is a Loyalist or a Reformist, alternating around the table at the start. You cannot steal from, assassinate, coup, examine or play the Jester on someone on your own side, and you cannot block their foreign aid. You may still challenge them. Once everyone left is on one side, that protection is gone for all.
+
+| Action | What it does |
+|---|---|
+| Convert | Pay 1 coin to change your own side, or 2 coins to change someone else's. The coins go to the **reserve**. |
+| Embezzle | Take everything in the reserve by claiming you do **not** hold the Duke (or whoever replaces him). |
+
+**New characters.** A game still uses five characters, three copies of each. The Assassin, Captain and Contessa always play. The other two places can change, and you choose who fills them or let the table surprise you:
+
+| Instead of the Duke | Claim it to | Blocks |
+|---|---|---|
+| Bureaucrat | Take 3 coins and give 1 of them to another player | Foreign aid |
+| Speculator | Double your coins, gaining at most 5. If you are caught, the challenger takes all your coins. | Foreign aid |
+
+| Instead of the Ambassador | Claim it to | Blocks |
+|---|---|---|
+| Inquisitor | Draw a card and put one back. *Or* look at a card a rival picks from their hand, and have them swap it if you like. | Stealing |
+| Jester | Take a card from a rival and one from the deck, then give each of them a card back | Stealing, the Jester |
+| Socialist | Everyone else gives you a card or a coin. Add a card of your own and keep one. The rest are shuffled with a card from the deck and dealt back. | Stealing |
+
+You can also keep the Duke or the Ambassador and play with the two sides alone.
+
+The printed rules leave some gaps. This table fills them like this:
+
+- **Challenging an embezzler** who tells the truth costs you a card. They prove it by showing their whole hand, which is then swapped for new cards.
+- **The Bureaucrat** says who will get the coin when making the claim. It can be anyone.
+- **The Socialist** collects from everyone, whatever their side. Someone without coins has to give a card.
+- **The Jester** may pass on at most one of the cards already in hand.
+- **Cards that only two players should see**, such as the one shown to the Inquisitor, appear only on their screens.
+
 ## How strong is it?
 
 Two kinds of test, one flattering and one not.
 
 **Against scripted players.** One seat goes to the bot and all the others to the same kind of opponent. The bottom row is what a player of equal strength would win.
+
+The classic bot:
 
 | Opponents | 2 players | 3 | 4 | 5 | 6 |
 |---|---|---|---|---|---|
@@ -108,17 +149,34 @@ Two kinds of test, one flattering and one not.
 | *Random* moves | 83% | 79% | 82% | 86% | 89% |
 | **Even odds** | 50% | 33% | 25% | 20% | 17% |
 
-The curves below show the first 300 million of its 750 million decisions.
+The expansion bot, over all twelve line-ups:
+
+| Opponents | 2 players | 3 | 4 | 5 | 6 |
+|---|---|---|---|---|---|
+| *Honest* | 85% | 77% | 69% | 64% | 48% |
+| *Hustler* | 79% | 73% | 74% | 73% | 72% |
+| *Calculator* | 79% | 72% | 71% | 71% | 68% |
+| *Random* moves | 86% | 87% | 87% | 86% | 87% |
+| **Even odds** | 50% | 33% | 25% | 20% | 17% |
+
+The two tables do not say which bot is better. They play different games, against scripted players written separately for each.
+
+The curves below show the first 300 million of the classic bot's 750 million decisions.
 
 ![Win rates during the first stage of training at two, four and six players. All climb, fastest in the first 100 million decisions, and level off above even odds.](docs/training.png)
 
-**Against an opponent built to beat it.** An *exploiter* is a second network whose only goal is to find this bot's weak spots, while the bot stands still. After 40 million decisions of practice it wins **64%** of two-player games. At four players, where 25% is even, it wins **29%** after 25 million.
+**Against an opponent built to beat it.** An *exploiter* starts as a copy of the bot, then trains with one goal: to find the bot's weak spots, while the bot stands still.
 
-So the bot is strong, but not unbeatable: it has habits, and an opponent with endless patience can learn them. You would need tens of thousands of games to do the same. [The guide](docs/how-it-learns.md#10-how-good-is-it-really) explains why this is the test that matters.
+| The exploiter wins | Against the classic bot | Against the expansion bot | Even odds |
+|---|---|---|---|
+| 2 players, after 40 million decisions | 64% | 59% | 50% |
+| 4 players, after 25 million decisions | 29% | 32% | 25% |
+
+So the bots are strong, but not unbeatable: they have habits, and an opponent with endless patience can learn them. It took these exploiters over a million games, so you are unlikely to do the same. [The guide](docs/how-it-learns.md#10-how-good-is-it-really) explains why this is the test that matters.
 
 ## How it learns
 
-The bot is a small neural network. It receives a list of numbers describing what one player can see and returns a probability for each of 30 possible moves. Training repeats three steps:
+The bot is a small neural network. It receives a list of numbers describing what one player can see and returns a probability for each possible move: 30 in the classic game, 62 in the expansion. Training repeats three steps:
 
 ```mermaid
 flowchart LR
@@ -143,7 +201,7 @@ pip install -e ".[train]"
 python -m coupbot.train --name mine --millions 300
 ```
 
-300 million decisions take about 47 minutes on an M1 Pro MacBook. The included bot learned from 750 million in three stages, about two hours in all; [the guide](docs/how-it-learns.md#9-four-lessons-from-training-this-bot) tells what went wrong on the way. Training uses an Apple or NVIDIA graphics chip if there is one. For a first look, `--millions 10` finishes in a couple of minutes.
+300 million decisions take about 47 minutes on an M1 Pro MacBook. The included classic bot learned from 750 million in three stages, about two hours in all; [the guide](docs/how-it-learns.md#9-four-lessons-from-training-this-bot) tells what went wrong on the way. The expansion bot learned from 300 million with a larger network (`--width 512 --entropy 0.05 0.02`), which takes a little over an hour if the computer has nothing else to do. Training uses an Apple or NVIDIA graphics chip if there is one. For a first look, `--millions 10` finishes in a couple of minutes.
 
 Progress is written to `runs/mine/`:
 
@@ -157,7 +215,7 @@ Progress is written to `runs/mine/`:
 # Play against your bot
 COUPBOT_MODEL=runs/mine/policy.npz python -m coupbot.play
 
-# Measure it against the scripted players, or against another bot
+# Measure it against the scripted players, or against another bot of the same game
 python -m coupbot.evaluate runs/mine/policy.npz
 python -m coupbot.evaluate runs/mine/policy.npz --versus models/coupbot.npz
 
@@ -165,13 +223,18 @@ python -m coupbot.evaluate runs/mine/policy.npz --versus models/coupbot.npz
 python -m coupbot.plot runs/mine/log.csv curves.png
 
 # Train an opponent whose only goal is to beat it
-python -m coupbot.train --name exploiter --against runs/mine/policy.npz --players 2 2 --millions 60
+python -m coupbot.train --name exploiter --against runs/mine/policy.npz --resume runs/mine/policy.npz \
+    --players 2 2 --millions 40 --entropy 0.01 0.001 --lr 2e-4
+
+# Train for the expansion instead. The other commands recognise its bots by themselves.
+python -m coupbot.train --game expansion --name reformer --millions 300
 ```
 
 The options most worth playing with:
 
 | Option | Default | What it does |
 |---|---|---|
+| `--game` | classic | Which game to learn: `classic` or `expansion` |
 | `--millions` | 300 | How many decisions to learn from |
 | `--players MIN MAX` | 2 6 | Table sizes to train on |
 | `--entropy START END` | 0.05 0.003 | Bonus for unpredictability, at the start and at the end |
@@ -190,7 +253,7 @@ What the training-health columns mean:
 |---|---|---|
 | `entropy` | How spread out the bot's choices are | Falls slowly and stays above zero |
 | `critic_r2` | How much of the outcome the judge can explain (1 = all of it) | Rises, then levels off |
-| `turns` | Average game length at the largest table size | Settles well below 200; six-player games take about 75 |
+| `turns` | Average game length at the largest table size | Settles well below 200; six-player games take about 75, or 90 in the expansion |
 | `stalled` | Share of games at that size that hit the 200-turn limit | Close to zero |
 | `kl` | How far the policy moved in one update | Small and steady; spikes mean the learning rate is too high |
 
@@ -198,7 +261,7 @@ What the training-health columns mean:
 
 ```
 coupbot/
-  engine.py      The rules, as a fast state machine
+  engine.py      The classic rules, as a fast state machine
   features.py    What a player can see, as numbers
   vecenv.py      Thousands of games stepped together
   model.py       The networks, and a NumPy version for playing
@@ -206,10 +269,12 @@ coupbot/
   scripted.py    Hand-written players with adjustable personalities
   evaluate.py    Win rates against other players
   plot.py        Learning curves
+  games.py       What belongs to each of the two games
+  expansion/     The expansion's own rules, view, scripted players and batch of games
   play.py        Starts the web table
   server/        Rooms, WebSockets and the page itself
 docs/            The guided tour of the learning method
-models/          The trained bot and its judge
+models/          The two trained bots and their judges
 my-cards/        Photos of your own cards (optional)
 tools/           Draws the pixel art
 tests/
@@ -241,6 +306,6 @@ They cover the rules, including the awkward corners such as losing two cards to 
 
 Coup was designed by Rikki Tahta. This is an unofficial fan project made to learn about reinforcement learning; it is not affiliated with the game's publishers and does not include their artwork.
 
-The pixel art is original and drawn by code: [`tools/draw_art.py`](tools/draw_art.py) produces every card, courtier and castle wall. Each role wears the colour it has in the printed game, so the cards are easy to match. To redraw them, run `pip install pillow` and `python tools/draw_art.py`.
+The pixel art is original and drawn by code: [`tools/draw_art.py`](tools/draw_art.py) produces every card, courtier and castle wall. Most roles wear the colour they have in the printed game, so the cards are easy to match. The Socialist's orange is a guess. To redraw them, run `pip install pillow` and `python tools/draw_art.py`.
 
 The typefaces are [Jacquard 24](https://fonts.google.com/specimen/Jacquard+24) and [Jersey 15](https://fonts.google.com/specimen/Jersey+15) by the Soft Type Project Authors, under the [SIL Open Font License](coupbot/server/static/fonts/OFL.txt).
