@@ -18,15 +18,19 @@ from fastapi import FastAPI, Request, WebSocket, WebSocketDisconnect
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
-from .. import engine as g
+from ..games import game_of
 from ..model import NumpyCritic, NumpyPolicy, critic_path
-from .rooms import CODE_LETTERS, SPEEDS, Room, RoomError
+from .rooms import CARD_NAMES, CODE_LETTERS, SPEEDS, Brain, Room, RoomError
 
 STATIC = Path(__file__).parent / "static"
-MODEL = Path(os.environ.get("COUPBOT_MODEL", Path(__file__).parents[2] / "models" / "coupbot.npz"))
-# Photos of your own cards go here and replace the built-in paintings.
+MODELS = Path(__file__).parents[2] / "models"
+# One bot per game. COUPBOT_MODEL swaps in another one; its game is recognised by itself.
+BRAINS = [MODELS / "coupbot.npz", MODELS / "expansion.npz"]
+if "COUPBOT_MODEL" in os.environ:
+    BRAINS.append(Path(os.environ["COUPBOT_MODEL"]))
+# Photos of your own cards go here and replace the built-in portraits.
 MY_CARDS = Path(__file__).parents[2] / "my-cards"
-CARD_NAMES = ("duke", "assassin", "captain", "ambassador", "contessa", "back")
+PICTURES = (*(name.lower() for name in CARD_NAMES), "back")
 MAX_ROOMS = 200
 AWAY_AFTER = 30  # seconds before a bot fills in for someone who dropped out
 EMPTY_ROOM_LIFETIME = 60 * 30
@@ -35,8 +39,8 @@ EMPTY_ROOM_LIFETIME = 60 * 30
 class LiveRoom(Room):
     """A Room plus the sockets watching it and the task that keeps it moving."""
 
-    def __init__(self, code, policy, critic=None):
-        super().__init__(code, policy, critic=critic)
+    def __init__(self, code, brains):
+        super().__init__(code, brains)
         self.sockets = {}  # WebSocket -> Member
         self.changed = asyncio.Event()
         self.task = None
@@ -44,8 +48,8 @@ class LiveRoom(Room):
         self.shown_until = 0.0  # when everyone will have seen what has happened so far
         self.skipping = False
 
-    def _note(self, kind, seat, bluff=None, **details):
-        super()._note(kind, seat, bluff, **details)
+    def _note(self, kind, seat, **details):
+        super()._note(kind, seat, **details)
         seconds = self.log[-1]["ms"] / 1000 * SPEEDS[self.speed]
         self.shown_until = max(self.shown_until, time.monotonic()) + seconds
 
@@ -61,7 +65,7 @@ class LiveRoom(Room):
         """How long to wait before a bot acts. It must not depend on its cards."""
         if self.skipping:
             return 0
-        thinking = 0.7 if self.state[g.PHASE] == g.P_TURN else 0.3
+        thinking = 0.7 if self.state[self.rules.PHASE] == self.rules.P_TURN else 0.3
         return max(self.shown_until - time.monotonic(), 0) + thinking * SPEEDS[self.speed]
 
     async def play(self):
@@ -107,10 +111,12 @@ async def sweep():
 
 @asynccontextmanager
 async def lifespan(app):
-    if not MODEL.exists():
-        raise SystemExit(f"No trained bot found at {MODEL}. Train one with: python -m coupbot.train")
-    app.state.policy = NumpyPolicy.load(MODEL)
-    app.state.critic = NumpyCritic.load(critic_path(MODEL)) if critic_path(MODEL).exists() else None
+    app.state.brains = {}
+    for path in BRAINS:
+        if not path.exists():
+            raise SystemExit(f"No trained bot found at {path}. Train one with: python -m coupbot.train")
+        policy, judge = NumpyPolicy.load(path), critic_path(path)
+        app.state.brains[game_of(policy).name] = Brain(policy, NumpyCritic.load(judge) if judge.exists() else None)
     task = asyncio.create_task(sweep())
     yield
     task.cancel()
@@ -153,7 +159,14 @@ async def create_room(request: Request):
     code = "".join(random.SystemRandom().choices(CODE_LETTERS, k=4))
     while code in rooms:
         code = "".join(random.SystemRandom().choices(CODE_LETTERS, k=4))
-    rooms[code] = LiveRoom(code, request.app.state.policy, request.app.state.critic)
+    room = LiveRoom(code, request.app.state.brains)
+    try:
+        wanted = json.loads(await request.body() or "{}")
+        if wanted:
+            room.set_game(wanted["game"], **wanted.get("cast", {}))
+    except (RoomError, AttributeError, KeyError, TypeError, ValueError):
+        return JSONResponse({"error": "That game does not exist."}, 400)
+    rooms[code] = room
     return {"code": code}
 
 
@@ -167,12 +180,12 @@ def own_card(name):
 @app.get("/api/cards")
 async def cards():
     """Which card pictures are the player's own photos."""
-    return [name for name in CARD_NAMES if own_card(name)]
+    return [name for name in PICTURES if own_card(name)]
 
 
 @app.get("/cards/{name}")
 async def card(name: str):
-    path = own_card(name) if name in CARD_NAMES else None
+    path = own_card(name) if name in PICTURES else None
     return FileResponse(path, headers=FRESH) if path else JSONResponse({"error": "No such card."}, 404)
 
 
@@ -211,6 +224,8 @@ async def handle(room, member, message):
             room.skipping = True
     elif kind == "lobby":
         room.to_lobby()
+    elif kind == "game":
+        room.set_game(message["game"], **message.get("cast", {}))
     elif kind == "start":
         room.start()
         room.task = asyncio.create_task(room.play())
