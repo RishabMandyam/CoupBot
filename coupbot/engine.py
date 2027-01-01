@@ -28,7 +28,7 @@ try:
     # elsewhere would silently keep running the old rules. So the saved code goes in
     # a folder named after the contents of the whole package.
     _here = Path(__file__).parent
-    _sources = b"".join(f.read_bytes() for f in sorted(_here.glob("*.py")))
+    _sources = b"".join(f.read_bytes() for f in sorted([*_here.glob("*.py"), *_here.glob("expansion/*.py")]))
     numba.config.CACHE_DIR = str(_here / "__pycache__" / f"numba-{hashlib.sha256(_sources).hexdigest()[:12]}")
 except ImportError:  # pragma: no cover - exercised only on lightweight servers
 
@@ -61,6 +61,7 @@ N_ACTIONS = 30
 # --- Turn-action kinds, stored in s[KIND] -----------------------------------
 K_INCOME, K_FOREIGN_AID, K_TAX, K_EXCHANGE, K_STEAL, K_ASSASSINATE, K_COUP = range(7)
 N_KINDS = 7
+KIND_VERBS = ("income", "foreign_aid", "tax", "exchange", "steal", "assassinate", "coup")
 
 # --- Phases ----------------------------------------------------------------
 P_TURN = 0  # choose a turn action
@@ -71,6 +72,7 @@ P_LOSE = 4  # choose which card to lose
 P_EXCHANGE = 5  # choose which cards to put back
 P_OVER = 6
 N_PHASES = 7
+PHASE_NAMES = ("turn", "challenge", "block", "challenge_block", "lose", "exchange")
 
 # --- What happens after a player finishes losing a card ---------------------
 AFTER_NEXT_TURN = 0
@@ -451,17 +453,42 @@ def _apply(s, a):
 
 
 @njit(cache=True)
+def forced(s):
+    """The next action if there is no choice and everyone can tell, otherwise NONE.
+
+    Losing your last card is not a choice, and everyone can see that. Holding two
+    identical cards is not a choice either, but skipping the question would tell
+    the table you have a pair, so that case still asks.
+    """
+    if s[PHASE] == P_LOSE and cards_held(s, s[ACTOR]) == 1:
+        for r in range(N_ROLES):
+            if s[HAND + s[ACTOR] * N_ROLES + r] > 0:
+                return GIVE_UP + r
+    return NONE
+
+
+@njit(cache=True)
+def apply_one(s, a):
+    """Apply action `a` and stop, even if the next answer is forced."""
+    _apply(s, a)
+
+
+@njit(cache=True)
 def step(s, a):
     """Apply action `a` for the player s[ACTOR]. The action must be legal."""
     _apply(s, a)
-    # Losing your last card is not a choice, and everyone can see that. Holding
-    # two identical cards is not a choice either, but skipping the question would
-    # tell the table you have a pair, so that case still asks.
-    while s[PHASE] == P_LOSE and cards_held(s, s[ACTOR]) == 1:
-        for r in range(N_ROLES):
-            if s[HAND + s[ACTOR] * N_ROLES + r] > 0:
-                _give_up(s, s[ACTOR], r)
-                break
+    a = forced(s)
+    while a != NONE:
+        _apply(s, a)
+        a = forced(s)
+
+
+def cards_in_play(s):
+    """What card each role number stands for. Always the same five here."""
+    return 0, 1, 2, 3, 4
+
+
+next_blocker = next_alive  # anyone may block foreign aid; the expansion is pickier
 
 
 def describe(a, actor, n):

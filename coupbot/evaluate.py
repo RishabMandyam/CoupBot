@@ -11,9 +11,8 @@ import argparse
 
 import numpy as np
 
-from . import scripted
+from .games import game_of
 from .model import NumpyPolicy, sample, trim
-from .vecenv import VecCoup
 
 
 def win_rate(policy, opponent, n_players, games=4000, seed=0):
@@ -21,10 +20,11 @@ def win_rate(policy, opponent, n_players, games=4000, seed=0):
 
     `opponent` is a NumpyPolicy or the index of a preset in scripted.py.
     """
-    rng = np.random.default_rng(seed)
+    game, rng = game_of(policy), np.random.default_rng(seed)
+    scripted = game.scripted
     n_envs = 500
     per_env = -(-games // n_envs)
-    env = VecCoup(n_envs, n_players, n_players, seed)
+    env = game.Env(n_envs, n_players, n_players, seed)
     seat = np.arange(n_envs) % n_players  # where the tested policy sits
     played, won = np.zeros(n_envs, int), np.zeros(n_envs, int)
     actions = np.zeros(n_envs, dtype=np.int64)
@@ -48,7 +48,7 @@ def win_rate(policy, opponent, n_players, games=4000, seed=0):
 
 
 def report(policy, versus=None, games=4000):
-    opponents = [(name, preset) for preset, name in enumerate(scripted.NAMES)]
+    opponents = [(name, preset) for preset, name in enumerate(game_of(policy).scripted.NAMES)]
     if versus is not None:
         opponents = [("other", versus)]
     print(f"{'players':>12}" + "".join(f"{n:>9}" for n in range(2, 7)))

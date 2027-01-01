@@ -7,6 +7,8 @@ import numpy as np
 from .engine import N_ACTIONS
 from .features import HIDDEN_SIZE, OBS_SIZE
 
+CLASSIC_SIZES = (OBS_SIZE, HIDDEN_SIZE, N_ACTIONS)
+
 try:
     import torch
     from torch import nn
@@ -31,10 +33,9 @@ if torch is not None:
     class Policy(nn.Module):
         """The bot itself: what I can see -> how much I like each action."""
 
-        def __init__(self, width=384, depth=3):
+        def __init__(self, width=384, depth=3, sizes=CLASSIC_SIZES):
             super().__init__()
-            self.width, self.depth = width, depth
-            self.net = _mlp(OBS_SIZE, width, depth, N_ACTIONS, 0.01)
+            self.net = _mlp(sizes[0], width, depth, sizes[2], 0.01)
 
         def forward(self, obs, mask):
             """Log-probabilities over actions, with illegal ones ruled out."""
@@ -43,9 +44,9 @@ if torch is not None:
     class Critic(nn.Module):
         """Training-only judge: everyone's cards -> how well this will end for me."""
 
-        def __init__(self, width=384, depth=3):
+        def __init__(self, width=384, depth=3, sizes=CLASSIC_SIZES):
             super().__init__()
-            self.net = _mlp(OBS_SIZE + HIDDEN_SIZE, width, depth, 1, 1.0)
+            self.net = _mlp(sizes[0] + sizes[1], width, depth, 1, 1.0)
 
         def forward(self, obs, hidden):
             return self.net(torch.cat([obs, hidden], dim=-1)).squeeze(-1)
@@ -73,7 +74,10 @@ def critic_path(policy_path):
 
 def _load(cls, path):
     layers = NumpyPolicy.load(path).layers
-    network = cls(width=layers[0][0].shape[0], depth=len(layers) - 1)
+    # The weights tell us how big everything was. (A critic's input already
+    # includes the hidden cards, hence the 0.)
+    sizes = (layers[0][0].shape[1], 0, layers[-1][0].shape[0])
+    network = cls(width=layers[0][0].shape[0], depth=len(layers) - 1, sizes=sizes)
     linear = [m for m in network.net if hasattr(m, "weight")]
     with torch.no_grad():
         for m, (w, b) in zip(linear, layers):

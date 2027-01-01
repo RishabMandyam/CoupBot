@@ -19,12 +19,10 @@ from pathlib import Path
 import numpy as np
 import torch
 
-from . import scripted
-from .engine import MAX_PLAYERS, MAX_TURNS, N_ACTIONS, P_TURN, PHASE, TURNS, njit
+from .engine import MAX_PLAYERS, njit
 from .evaluate import win_rate
-from .features import HIDDEN_SIZE, OBS_SIZE
+from .games import GAMES
 from .model import Critic, NumpyPolicy, Policy, critic_path, load_critic, load_policy, sample, save, trim
-from .vecenv import VecCoup
 
 
 @njit(cache=True)
@@ -55,11 +53,11 @@ def advantages(values, rewards, cost, done, actor, mine, next_value, lam, adv):
 class Rollout:
     """Storage for one batch of experience."""
 
-    def __init__(self, steps, n_envs):
+    def __init__(self, steps, n_envs, sizes):
         shape = (steps, n_envs)
-        self.obs = np.zeros((*shape, OBS_SIZE), np.float32)
-        self.hidden = np.zeros((*shape, HIDDEN_SIZE), np.float32)
-        self.mask = np.zeros((*shape, N_ACTIONS), np.bool_)
+        self.obs = np.zeros((*shape, sizes[0]), np.float32)
+        self.hidden = np.zeros((*shape, sizes[1]), np.float32)
+        self.mask = np.zeros((*shape, sizes[2]), np.bool_)
         self.action = np.zeros(shape, np.int64)
         self.logp = np.zeros(shape, np.float32)
         self.value = np.zeros(shape, np.float32)
@@ -80,12 +78,13 @@ LEARNER, SCRIPTED, FROZEN = 0, 1, 2
 class Trainer:
     def __init__(self, args):
         self.args = args
+        self.game = GAMES[args.game]
         self.device = "mps" if torch.backends.mps.is_available() else "cuda" if torch.cuda.is_available() else "cpu"
         torch.manual_seed(args.seed)
         self.rng = np.random.default_rng(args.seed)
-        self.env = VecCoup(args.envs, *args.players, seed=args.seed)
-        self.policy = Policy(args.width, args.depth).to(self.device)
-        self.critic = Critic(args.width, args.depth).to(self.device)
+        self.env = self.game.Env(args.envs, *args.players, seed=args.seed)
+        self.policy = Policy(args.width, args.depth, self.game.sizes).to(self.device)
+        self.critic = Critic(args.width, args.depth, self.game.sizes).to(self.device)
         self.warmup = 0
         if args.resume:
             self.policy = load_policy(args.resume).to(self.device)
@@ -97,7 +96,7 @@ class Trainer:
         self.opponent = load_policy(args.against).to(self.device) if args.against else None
         self.params = [*self.policy.parameters(), *self.critic.parameters()]
         self.optimizer = torch.optim.Adam(self.params, lr=args.lr, eps=1e-5)
-        self.data = Rollout(args.steps, args.envs)
+        self.data = Rollout(args.steps, args.envs, self.game.sizes)
         self.updates = 0
         self.rivals = [load_policy(p).to(self.device) for p in args.rivals]  # e.g. exploiters
         self.past = []  # earlier versions of the policy, for variety
@@ -123,7 +122,7 @@ class Trainer:
         taken = mixed[:, None] & (self.rng.random((len(rows), MAX_PLAYERS)) < 0.65)
         taken[np.arange(len(rows)), self.rng.integers(self.env.n_players[rows])] = False  # keep a learner
         self.seats[rows] = np.where(taken, guest[:, None], LEARNER)
-        self.crowd[rows] = scripted.random_personalities(len(rows) * MAX_PLAYERS, self.rng).reshape(-1, MAX_PLAYERS, 3)
+        self.crowd[rows] = self.game.scripted.random_personalities(len(rows) * MAX_PLAYERS, self.rng).reshape(-1, MAX_PLAYERS, 3)
 
     def tensor(self, x):
         return torch.from_numpy(x).to(self.device)
@@ -132,6 +131,7 @@ class Trainer:
     def collect(self):
         """Play `steps` decisions at every table, writing everything down."""
         d, env, rows = self.data, self.env, np.arange(self.args.envs)
+        rules, scripted = self.game.rules, self.game.scripted
         pool = [self.opponent] if self.opponent else self.rivals + self.past
         frozen = pool[self.rng.integers(len(pool))] if pool else None
         for t in range(self.args.steps):
@@ -151,8 +151,8 @@ class Trainer:
             d.action[t] = action
             # A whisper of a cost for each turn taken. Without it, three-player games
             # froze: striking first helps the third player most, so nobody did.
-            d.cost[t] = self.args.turn_cost * (env.states[:, PHASE] == P_TURN)
-            d.turns[t] = env.states[:, TURNS]
+            d.cost[t] = self.args.turn_cost * (env.states[:, rules.PHASE] == rules.P_TURN)
+            d.turns[t] = env.states[:, rules.TURNS]
             d.reward[t], d.done[t] = env.step(action)
             self.invite(d.done[t])
 
@@ -226,7 +226,7 @@ class Trainer:
         if self.args.against:
             bot = NumpyPolicy.load(self.args.against)
             return {f"vs_bot_{n}p": win_rate(policy, bot, n, 4000) for n in range(lo, hi + 1)}
-        sizes = [n for n in (2, 4, 6) if lo <= n <= hi] or [lo]
+        sizes, scripted = [n for n in (2, 4, 6) if lo <= n <= hi] or [lo], self.game.scripted
         styles = (scripted.HONEST, scripted.HUSTLER, scripted.CALCULATOR)
         return {f"{scripted.NAMES[k]}_{n}p": win_rate(policy, k, n, 2000) for n in sizes for k in styles}
 
@@ -258,7 +258,7 @@ class Trainer:
                 row = {
                     "minutes": (time.time() - start) / 60, "decisions": int(steps),
                     "entropy": entropy, "critic_r2": explained, "kl": kl,
-                    "turns": largest.mean(), "stalled": (largest >= MAX_TURNS - 2).mean(), **self.measure(),
+                    "turns": largest.mean(), "stalled": (largest >= self.game.rules.MAX_TURNS - 2).mean(), **self.measure(),
                 }
                 if writer is None:
                     writer = csv.DictWriter(log, row)
@@ -273,6 +273,7 @@ class Trainer:
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("--game", choices=GAMES, default="classic")
     parser.add_argument("--name", default="main", help="results go to runs/<name>/")
     parser.add_argument("--millions", type=float, default=300, help="decisions to learn from, in millions")
     parser.add_argument("--players", type=int, nargs=2, default=(2, 6), metavar=("MIN", "MAX"))
