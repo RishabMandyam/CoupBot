@@ -210,6 +210,128 @@ def contessa():
     return p.im
 
 
+# --- The expansion's characters ------------------------------------------------------
+def inquisitor():
+    p = Pic().backdrop("#7c7a2c", "#37380f", "#b5ae4c")
+    p.poly(OUT, (0, 56), (1, 43), (7, 37), (14, 34), (19, 34), (19, 56))
+    p.poly("#2b2a22", (1, 56), (2, 44), (8, 38), (14, 35), (19, 35), (19, 56)); p.poly("#45432f", (4, 43), (9, 39), (12, 38), (8, 43), (5, 49))
+    # cape edge, white bands at the throat
+    p.poly("#d9a520", (11, 37), (13, 36), (18, 48), (18, 53)); p.poly(OUT, (13, 35), (19, 34), (19, 46), (15, 45)); p.poly("#f4f1e4", (14, 36), (19, 35), (19, 44), (16, 44)); p.box("#bdb8a0", 19, 36, 20, 44)
+    p.box("#b98a6c", 16, 29, 23, 34)
+    p.rows(11, FACE, dict(o=OUT, s="#e6bb98", d="#b27f5c", w="#ffffff", e="#5a4a10", b="#3b3a34", m="#8a4a3a"), x=10, mirror=True)
+    # hard lines: hollow cheeks, frown, grey stubble
+    p.px("#b27f5c", (13, 22), (13, 23), (14, 24), (18, 15), (12, 21), (15, 27), (16, 27), both=True); p.px("#3b3a34", (17, 15), (18, 16), both=True)
+    p.px("#a09a8c", (13, 27), (15, 28), (17, 27), (14, 26), (18, 28), (16, 26), both=True)
+    p.rows(11, "..hh\n.ohh\n.ohh\n.ohh\n.ohh\n.oh\n.oh\n.oh\n.oh", dict(h="#8d8a80", o=OUT), x=9, mirror=True)
+    # tall hat with a buckle
+    p.box(OUT, 11, 0, 28, 10); p.box("#2b2a22", 12, 0, 27, 9); p.box("#45432f", 13, 0, 15, 6); p.box("#d9a520", 12, 7, 27, 9); p.box("#fff3b0", 17, 6, 22, 10); p.box("#2b2a22", 18, 7, 21, 9)
+    p.box(OUT, 3, 10, 36, 14); p.box("#2b2a22", 4, 11, 35, 13); p.box("#45432f", 5, 11, 20, 11); p.box("#8c5f3e", 12, 15, 27, 15)
+    # a lantern, held up to your face
+    p.rows(31, "....oooo....\n...o....o...\n...o....o...\n..oooooooo..\n.oyyyyyyyyo.\n.oooooooooo.\n.ogwwwwwwgo.\n.ogwffffwgo.\n.ogwffffwgo.\n.ogwfrrfwgo.\n.ogwfrrfwgo.\n.ogwwrrwwgo.\n.oooooooooo.\n.oyyyyyyyyo.\n.oooooooooo.", dict(o=OUT, y="#d9a520", g="#ffc93c", w="#fff3b0", f="#ffffff", r="#f0702a"), x=27)
+    p.box(OUT, 29, 28, 36, 33); p.box("#e6bb98", 30, 29, 35, 32); p.px("#b27f5c", (31, 32), (33, 32), (35, 31), (32, 31), (34, 31))
+    return p.im
+
+
+def jester():
+    p = Pic().backdrop("#9ccf3a", "#3f6a16", "#dcf28a")
+    p.poly(OUT, (0, 56), (1, 44), (7, 38), (14, 35), (19, 35), (19, 56))
+    p.poly("#5b2f91", (1, 56), (2, 45), (8, 39), (14, 36), (19, 36), (19, 56), both=False); p.poly("#e8862a", (38, 56), (37, 45), (31, 39), (25, 36), (20, 36), (20, 56), both=False)
+    for y, x in ((46, 8), (52, 13), (52, 4)): p.poly("#e8862a", (x, y - 3), (x + 3, y), (x, y + 3), (x - 3, y), both=False); p.poly("#5b2f91", (39 - x, y - 3), (42 - x, y), (39 - x, y + 3), (36 - x, y), both=False)
+    p.box("#d9c8c8", 16, 29, 23, 35)
+    p.rows(11, FACE, dict(o=OUT, s="#fff6ec", d="#d8c3c6", w="#ffffff", e="#1d6b3a", b="#5b2f91", m="#c4122f"), x=10, mirror=True)
+    # paint: diamonds through the eyes, red cheeks, a grin too wide
+    p.px("#5b2f91", (14, 14), (13, 15), (14, 15), (15, 15), (14, 20), (14, 21), (13, 20), (15, 20)); p.px("#e8862a", (25, 14), (24, 15), (25, 15), (26, 15), (25, 20), (25, 21), (24, 20), (26, 20))
+    p.px("#ff8a8a", (12, 22), (13, 22), (12, 23), both=True); p.px("#e0393e", (19, 21), (20, 21), (19, 20), (20, 20), (19, 22), (20, 22))
+    p.box(OUT, 14, 24, 25, 24); p.px(OUT, (13, 23), (12, 22), both=True); p.box("#c4122f", 15, 25, 24, 26); p.box("#ffffff", 15, 25, 24, 25); p.px(OUT, (17, 25), (22, 25))
+    # cap: two horns with bells
+    p.poly(OUT, (9, 17), (9, 11), (12, 6), (20, 3), (20, 13), (13, 13)); p.poly("#5b2f91", (10, 16), (10, 11), (13, 7), (19, 4), (19, 12), (12, 12), both=False); p.poly("#e8862a", (29, 16), (29, 11), (26, 7), (20, 4), (20, 12), (27, 12), both=False)
+    p.poly(OUT, (12, 6), (7, 3), (2, 6), (0, 14), (4, 16), (6, 11), (10, 13)); p.poly("#8a58c9", (12, 7), (7, 4), (3, 7), (2, 13), (4, 14), (5, 9), (10, 11), both=False); p.poly("#ffae5c", (27, 7), (32, 4), (36, 7), (37, 13), (35, 14), (34, 9), (29, 11), both=False)
+    for x in (0, 35): p.box(OUT, x, 14, x + 4, 19); p.box(OUT, x - 1, 15, x + 5, 18); p.box("#ffcf3f", x, 15, x + 4, 18); p.px("#fff3b0", (x + 1, 15)); p.px(OUT, (x + 2, 17), (x + 2, 18))
+    p.box("#ffcf3f", 10, 12, 29, 13); p.px("#c98a1c", *[(x, 13) for x in range(11, 30, 3)])
+    # ruff
+    p.rows(31, ".......ooooooo\n....ooowwwwwww\n..oowwwgwwwgww\n.owwgwwwwgwwww\n.owwwwgwwwwgww\n..oogwwwooowww\n....oooo...ooo", dict(o=OUT, w="#fffdf4", g="#b9c7a0"), x=6, mirror=True)
+    # a hand of cards
+    for dx, dy, c in ((0, 4, "#fff4d9"), (5, 1, "#ffffff"), (10, 3, "#fff4d9")):
+        p.box(OUT, 22 + dx, 38 + dy, 29 + dx, 50 + dy); p.box(c, 23 + dx, 39 + dy, 28 + dx, 49 + dy)
+    p.box("#c4122f", 24, 44, 25, 46); p.box("#5b2f91", 29, 41, 30, 43); p.box("#1d6b3a", 34, 43, 35, 45)
+    p.box(OUT, 24, 50, 35, 55); p.box("#fff6ec", 25, 51, 34, 55); p.px("#d8c3c6", (27, 53), (27, 54), (30, 53), (30, 54), (33, 53), (33, 54))
+    return p.im
+
+
+def socialist():
+    p = Pic().backdrop("#d9702a", "#7a2e10", "#f7ab62")
+    p.poly(OUT, (0, 56), (1, 44), (7, 38), (14, 35), (19, 35), (19, 56))
+    p.poly("#efe3c6", (1, 56), (2, 45), (8, 39), (14, 36), (19, 36), (19, 56)); p.poly("#cbb98e", (2, 56), (3, 49), (7, 45), (8, 56)); p.poly("#5a7a4a", (10, 38), (13, 37), (15, 56), (9, 56)); p.poly("#476339", (11, 46), (19, 48), (19, 56), (10, 56))
+    p.box("#c98f68", 16, 29, 23, 36)
+    p.rows(11, FACE, dict(o=OUT, s="#e5aa7c", d="#b87848", w="#ffffff", e="#3a5a2a", b="#5a2a16", m="#b8443a"), x=10, mirror=True)
+    p.px("#b87848", (13, 21), (15, 22), (12, 22), (14, 23), both=True); p.px("#5a2a16", (17, 15), (18, 15), both=True)
+    # dark curls escaping from a red headscarf
+    p.rows(12, "..hh\n.ohh\n.ohh\nohhh\nohh\nohhh\nohh\nohh\nohhh\n.ohh\n.ohh\n.oh\n..o", dict(h="#5a2a16", o=OUT), x=8, mirror=True)
+    p.px("#8a4a28", (10, 15), (9, 18), (10, 21), both=True)
+    p.poly(OUT, (8, 15), (9, 9), (13, 4), (19, 2), (19, 13), (13, 13)); p.poly("#c8242c", (9, 14), (10, 9), (14, 5), (19, 3), (19, 12), (13, 12)); p.poly("#f0574c", (11, 10), (14, 6), (18, 4), (17, 6), (13, 9), (12, 12))
+    p.px("#ffe2b0", (14, 10), (17, 7), (11, 12), (18, 10), both=True)
+    p.poly(OUT, (29, 11), (36, 7), (37, 12), (32, 14), (37, 18), (33, 21), (29, 15), both=False); p.poly("#c8242c", (29, 12), (35, 8), (36, 11), (31, 13), (35, 18), (33, 19), (29, 14), both=False)
+    # neckerchief
+    p.poly(OUT, (11, 36), (15, 33), (19, 34), (19, 44), (16, 42)); p.poly("#c8242c", (12, 36), (15, 34), (19, 35), (19, 42), (17, 41)); p.px("#ffe2b0", (15, 36), (17, 38), (18, 36), (19, 40), both=True)
+    # raised fist
+    p.box(OUT, 0, 32, 10, 56); p.box("#efe3c6", 1, 44, 9, 56); p.box("#cbb98e", 1, 44, 3, 56); p.box(OUT, 0, 42, 10, 44); p.box("#fbf3dc", 1, 43, 9, 44)
+    p.box("#e5aa7c", 2, 34, 9, 42); p.box("#b87848", 2, 40, 3, 42)
+    p.rows(24, "..ooooooo..\n.ossossoss.\nossossossoo\nossossossoo\nossossossoo\nodsodsodsoo\noooooooosso\nosssssssdso\nosssssssdoo\nodssssssso.\n.odsssssso.", dict(o=OUT, s="#f2c094", d="#b87848"), x=0)
+    return p.im
+
+
+def bureaucrat():
+    p = Pic().backdrop("#8f95a8", "#454a5e", "#c6cbd8")
+    p.poly(OUT, (0, 56), (0, 43), (6, 37), (13, 34), (19, 34), (19, 56))
+    p.poly("#3a3550", (1, 56), (1, 44), (7, 38), (13, 35), (19, 35), (19, 56)); p.poly("#57507a", (3, 44), (8, 39), (12, 37), (7, 43), (4, 49)); p.poly("#9a3fb5", (13, 36), (16, 35), (17, 56), (12, 56))
+    p.box("#c99a80", 16, 29, 23, 35)
+    p.rows(11, FACE, dict(o=OUT, s="#f3cdb0", d="#cf9a7c", w="#ffffff", e="#3a3550", b="#6a5a4a", m="#a4553f"), x=10, mirror=True)
+    # plump cheeks, double chin and a small moustache
+    p.box("#f3cdb0", 11, 22, 28, 26); p.px(OUT, (10, 22), (10, 23), (10, 24), (10, 25), (11, 26), (12, 27), both=True); p.px("#f2a08e", (12, 23), (13, 23), (12, 24), (13, 24), both=True); p.box("#cf9a7c", 15, 28, 24, 28)
+    p.px("#6a5a4a", (16, 23), (17, 22), (18, 22), (17, 23), (18, 23), (15, 24), both=True); p.box("#cf9a7c", 19, 21, 20, 22)
+    # half-moon spectacles on the end of the nose
+    for x in (12, 21): p.d.rectangle((x, 18, x + 6, 21), outline="#ffcf3f"); p.px("#e9f2ff", (x + 1, 20), (x + 2, 20))
+    p.px("#ffcf3f", (19, 19), (20, 19))
+    p.rows(11, "..hh\n.ohh\n.ohh\n.ohh\n.oh\n.oh\n.oh", dict(h="#6a5a4a", o=OUT), x=9, mirror=True)
+    # soft velvet cap with a tassel
+    p.poly(OUT, (5, 12), (4, 7), (9, 2), (19, 1), (19, 13), (8, 13)); p.poly("#9a3fb5", (6, 11), (5, 7), (10, 3), (19, 2), (19, 12), (9, 12)); p.poly("#c47adb", (8, 8), (11, 4), (18, 3), (17, 5), (12, 6), (9, 10)); p.box("#6f2a86", 9, 11, 30, 12)
+    p.box("#ffcf3f", 32, 9, 32, 16); p.box("#ffcf3f", 31, 16, 33, 20); p.px("#c98a1c", (31, 20), (33, 20), (32, 18))
+    # ruff
+    p.rows(32, "......oooooooo\n...ooowwwwwwww\n.oowwwgwwwgwww\n.owgwwwwgwwwww\n..oowwwoowwwww\n....ooo..ooooo", dict(o=OUT, w="#fffdf4", g="#a9aec4"), x=6, mirror=True)
+    # papers with a wax stamp, and a quill behind them
+    p.rows(28, "......ow\n.....oww\n....oww.\n....oww.\n...owwo.\n...owwo.\n..owwo..\n..owo...\n..oo....\n..y.....\n.yo.....\n.y......", dict(o=OUT, w="#ffffff", y="#ffcf3f"), x=31)
+    p.box(OUT, 18, 41, 37, 55); p.box("#d8d2bf", 19, 42, 36, 55); p.box(OUT, 16, 43, 34, 56); p.box("#fbf3dc", 17, 44, 33, 56)
+    for y in (46, 48, 50, 52): p.box("#9a9486", 19, y, 31 - (y * 7) % 5, y)
+    p.box("#9a3fb5", 27, 50, 32, 55); p.px("#c47adb", (28, 51), (29, 51), (28, 52)); p.px("#fbf3dc", (27, 50), (32, 50), (27, 55), (32, 55))
+    p.box(OUT, 12, 47, 19, 53); p.box("#f3cdb0", 12, 48, 18, 52); p.px("#cf9a7c", (17, 49), (18, 50), (16, 51), (15, 49))
+    return p.im
+
+
+def speculator():
+    p = Pic().backdrop("#23988f", "#0c4550", "#6fd6c6")
+    p.poly(OUT, (0, 56), (1, 43), (7, 37), (14, 34), (19, 34), (19, 56))
+    p.poly("#d6478a", (1, 56), (2, 44), (8, 38), (14, 35), (19, 35), (19, 56)); p.poly("#f58ab8", (4, 43), (9, 39), (12, 38), (8, 42), (5, 48)); p.poly("#a12a64", (2, 56), (3, 49), (7, 46), (8, 56))
+    p.poly("#fdf3e0", (14, 35), (19, 35), (19, 56), (16, 50)); p.poly("#26313f", (12, 36), (14, 35), (17, 50), (17, 56), (12, 56))
+    p.px("#ffcf3f", (14, 46), (15, 51), both=True)
+    p.box("#b98058", 16, 29, 23, 35)
+    p.rows(11, FACE, dict(o=OUT, s="#dfa67a", d="#a8703f", w="#ffffff", e="#0c4550", b="#1f1a24", m="#8a3a30"), x=10, mirror=True)
+    # one raised eyebrow, a thin curled moustache, a crooked smile
+    p.box("#dfa67a", 23, 15, 26, 15); p.box("#1f1a24", 22, 14, 26, 14); p.px("#1f1a24", (27, 15))
+    p.px("#1f1a24", (18, 23), (17, 23), (16, 23), (15, 23), (14, 22), (13, 21), (13, 20), both=True); p.px(OUT, (24, 25), (25, 24)); p.px("#1f1a24", (19, 28), (20, 28), (19, 29), (20, 29), (19, 27), (20, 27))
+    p.px("#ffcf3f", (10, 22), (10, 23))
+    p.rows(11, "..hhh\n.ohhh\n.ohh\n.ohh\n.ohh\n.ohh\n.oh\n.oh\n..o", dict(h="#1f1a24", o=OUT), x=9, mirror=True)
+    # wide hat with a feather
+    p.poly(OUT, (10, 11), (11, 4), (15, 2), (19, 3), (19, 11)); p.poly("#26313f", (11, 10), (12, 5), (15, 3), (19, 4), (19, 10)); p.box("#d6478a", 11, 8, 28, 9)
+    p.rows(9, ".ooooooooooooooo\noobbbbbbbbbbbbbb\nobbbbbbbbbbbbbbb\n.ooobbbbbbbbbbbb\n....oooooooooooo", dict(o=OUT, b="#26313f"), x=4, mirror=True); p.box("#45566b", 7, 10, 18, 10)
+    p.rows(0, "....ooooo.\n..oopppppo\n.oppwppppo\noppwpppoo.\noppwppo...\n.opwpo....\n.opwo.....\n..ow......", dict(o=OUT, p="#f58ab8", w="#ffffff"), x=27)
+    # a coin spinning over an open hand, and a pair of dice
+    p.rows(26, "..oooooo..\n.oyyyyyyo.\noywwyyyyco\noywyyccyco\noyyyccyyco\noyyyccyyco\noyyyccyyco\noyyyyyyyco\n.occcccco.\n..oooooo..", dict(o=OUT, y="#ffcf3f", w="#fff3b0", c="#c98a1c"), x=29)
+    p.rows(40, "..o......o..\n.oso.oo.oso.\n.osoossooso.\n.osssssssso.\n..osssssso..\n..odssssdo..\n...oddddo...\n..offffffo..\n..offffffo..", dict(o=OUT, s="#dfa67a", d="#a8703f", f="#fdf3e0"), x=27)
+    for x, y, dots in ((2, 45, ((1, 1), (5, 5), (3, 3), (1, 5), (5, 1))), (10, 48, ((1, 1), (5, 5)))):
+        p.box(OUT, x - 1, y - 1, x + 7, y + 7); p.box("#ffffff", x, y, x + 6, y + 6); p.box("#c9d3ee", x, y + 6, x + 6, y + 6); p.px("#c4122f", *[(x + a, y + b) for a, b in dots])
+    return p.im
+
+
 def back():
     """The reverse side: a mask between two crowns on a diamond field."""
     p = Pic(fill="#1d2f66")
@@ -455,6 +577,46 @@ def coin():
     return strip(frames)
 
 
+# --- The expansion's palace, at sunset and divided between two sides ---------------------
+def recolour(im, colours, left=0, right=None):
+    """Swap exact colours, in all of the picture or only between two columns."""
+    im, swap = im.copy(), {rgb(a): rgb(b) for a, b in colours.items()}
+    for y in range(im.height):
+        for x in range(left, right or im.width):
+            im.putpixel((x, y), swap.get(im.getpixel((x, y)), im.getpixel((x, y))))
+    return im
+
+
+TO_BLUE = {"#8f1a2c": "#274a9e", "#c8313b": "#4a78d6", "#6b1022": "#18306e", "#7c1530": "#274a9e", "#a82a3f": "#4a78d6"}
+
+
+def expansion_hall():
+    """Two stretches of wall, so that the banners can take turns."""
+    wall = recolour(hall(), {
+        "#1f2a4c": "#3b2540", "#151d38": "#28172d", "#2a3862": "#50345a", "#22305a": "#3b2148", "#16224a": "#a8405c", "#46588a": "#7d5a86", "#5f73ab": "#a07aa6",
+        "#4a3a4e": "#6b3b47", "#33283f": "#4a2836", "#5e4a58": "#824f58", "#c9d3ee": "#ffb877", "#fff4d9": "#ffd98a", "#e0cfa6": "#f5a04c",
+    })
+    wide = strip([wall, wall])
+    return recolour(recolour(wide, TO_BLUE, 0, 30), TO_BLUE, 290)
+
+
+def expansion_felt():
+    return recolour(felt(), {"#1c6a49": "#56306e", "#237a55": "#653b80", "#175a3e": "#48265e"})
+
+
+def expansion_night():
+    bands = dict(zip(("#0b0f1e", "#10173a", "#17224f", "#223066", "#34407c", "#574a86", "#8a5a86"), ("#1b1033", "#341848", "#5c2259", "#8c3059", "#bf4a54", "#e5764a", "#f7ac56")))
+    return recolour(night(), {**bands, "#fff4d9": "#ffe3a0", "#e0cfa6": "#f7ac56", "#a9b8dc": "#e5a0a0", "#5f73ab": "#a05a80", "#2c3566": "#5a2450", "#1f2850": "#3a1940"})
+
+
+def expansion_castle():
+    return recolour(recolour(castle(), {"#141b36": "#23132f", "#2a3862": "#55294f"}), TO_BLUE, 0, 100)
+
+
+def expansion_clouds():
+    return recolour(clouds(), {"#34407c": "#8c3059", "#46528f": "#bf4a54", "#574a86": "#e5764a"})
+
+
 # --- Icons, 12 by 12, in whatever colour the text has ----------------------------------
 ICONS = {
     "role-0": "............\n.....##.....\n#....##....#\n##..####..##\n###.####.###\n############\n############\n############\n.##########.\n............\n.##########.\n.##########.",
@@ -462,6 +624,14 @@ ICONS = {
     "role-2": "....####....\n....#..#....\n....####....\n..########..\n.....##.....\n.....##.....\n#....##....#\n##...##...##\n###..##..###\n.##..##..##.\n..########..\n....####....",
     "role-3": "............\n############\n#.########.#\n##.######.##\n###.####.###\n####.##.####\n#####..#####\n############\n############\n############\n............\n............",
     "role-4": "............\n...######...\n.##.####.##.\n###.####.###\n####.##.####\n.###.##.###.\n..###..###..\n...##..##...\n....####....\n.....##.....\n.....##.....\n............",
+    "role-5": "............\n....####....\n..##....##..\n.#...##...#.\n#...####...#\n#..##.###..#\n#..######..#\n#...####...#\n.#...##...#.\n..##....##..\n....####....\n............",
+    "role-6": ".##......##.\n####....####\n.##########.\n..########..\n..#..##..#..\n..#..##..#..\n..########..\n..#.####.#..\n..##....##..\n..########..\n...######...\n............",
+    "role-7": "..#######...\n.##.#.#.##..\n.##.#.#.###.\n.##.#.#.###.\n.##.#.#.###.\n.#######.##.\n.#.......##.\n.##########.\n..########..\n...######...\n...######...\n...######...",
+    "role-8": "....####....\n...######...\n...######...\n....####....\n....####....\n...######...\n.##########.\n.##########.\n.##########.\n............\n############\n############",
+    "role-9": ".....######.\n.....#.##.#.\n.....######.\n.....##..##.\n.######..##.\n.#.##.#####.\n.######.##..\n.##..##.....\n.##..##.....\n.######.....\n.#.##.#.....\n.######.....",
+    "loyalist": "#.##.##.##.#\n############\n.##########.\n..########..\n..########..\n..###..###..\n..###..###..\n..########..\n..########..\n..###..###..\n.####..####.\n############",
+    "reformist": "##..........\n#####.......\n##########..\n###########.\n############\n############\n###########.\n##..########\n##.....####.\n##..........\n##..........\n##..........",
+    "chest": "............\n..########..\n.##########.\n.##########.\n############\n............\n#####..#####\n#####..#####\n############\n############\n############\n............",
     "coin": "...######...\n.##########.\n.####..####.\n#####..#####\n#####..#####\n#####..#####\n#####..#####\n#####..#####\n#####..#####\n.####..####.\n.##########.\n...######...",
     "hand": "....##......\n..####.##...\n..######.##.\n..######.##.\n..#########.\n#.#########.\n##.########.\n###########.\n.##########.\n..#########.\n...#######..\n....#####...",
     "shield": "############\n############\n#####..#####\n#####..#####\n##........##\n##........##\n#####..#####\n#####..#####\n.####..####.\n..########..\n...######...\n.....##.....",
@@ -493,7 +663,8 @@ def icons():
 
 if __name__ == "__main__":
     ART.mkdir(exist_ok=True)
-    for draw in (duke, assassin, captain, ambassador, contessa, back, hall, flames, night, castle, clouds, felt, rim, coin):
+    for draw in (duke, assassin, captain, ambassador, contessa, inquisitor, jester, socialist, bureaucrat, speculator, back, hall, flames, night, castle, clouds, felt, rim, coin,
+                 expansion_hall, expansion_felt, expansion_night, expansion_castle, expansion_clouds):
         draw().save(ART / f"{draw.__name__}.png", optimize=True)
     strip([strip([courtier(look, face) for face in FACES]) for look in COURTIERS], down=True).save(ART / "courtiers.png", optimize=True)
     (ART / "icons.svg").write_text(icons())
